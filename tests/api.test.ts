@@ -205,6 +205,32 @@ describe('API v1 (mock-режим)', () => {
     expect(body.error.code).toBe('AdapterQueryError');
   });
 
+  it('диагностика подключений: есть конфигурация и не утекают пароли', async () => {
+    const res = await fetch(`${base}/connections/postgres`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      data: { ok: boolean; message: string; config: Record<string, string | number> };
+    };
+    expect(typeof body.data.ok).toBe('boolean');
+    expect(body.data.message).toBeTruthy();
+    expect(body.data.config.passwordSet).toBe(false);
+    expect(JSON.stringify(body.data.config)).not.toContain('demo_password');
+    expect(JSON.stringify(body.data.config)).not.toContain('PGPASSWORD');
+    const ch = (await (await fetch(`${base}/connections/clickhouse`)).json()) as {
+      data: { ok: boolean; config: Record<string, string> };
+    };
+    expect(typeof ch.data.ok).toBe('boolean');
+    expect(ch.data.config.passwordSet).toBe(false);
+  });
+
+  it('подключение к несуществующей БД — понятный статус, а не падение', async () => {
+    const t = (await (await fetch(`${base}/connections/test?source=postgres`)).json()) as {
+      data: { source: string; ok: boolean; message: string };
+    };
+    expect(t.data.source).toBe('postgres');
+    expect(typeof t.data.ok).toBe('boolean');
+  });
+
   it('переключение источника: postgres без конфигурации → fallback на mock с предупреждением', async () => {
     const { body } = await get<{ adapter?: string }>('/health?source=postgres');
     // без PGUSER адаптер не поднимается — ожидаем mock и предупреждение в meta

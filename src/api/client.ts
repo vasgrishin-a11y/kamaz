@@ -163,6 +163,42 @@ export const api = {
   dataQuality: (f: Filters) => request<DataQualityPayload>(`/data-quality${qs(filterParams(f))}`),
   validation: (f: Filters) => request<DataQualityPayload>(`/validation${qs(filterParams(f))}`),
 
+  // ── Диагностика подключений (только чтение, учётных данных в ответе нет) ──
+  postgresInfo: (schema?: string) =>
+    request<{
+      ok: boolean;
+      message: string;
+      serverVersion?: string;
+      schema?: string | null;
+      schemaCandidates?: string[];
+      requestedSchema?: string;
+      tables?: string[];
+      dataTablesPresent?: string[];
+      config: { host: string; port: number; database: string; user: string; schema: string; metaDatabase: string; passwordSet: boolean };
+    }>(`/connections/postgres${qs({ schema })}`),
+  postgresColumns: (schema: string, table: string) =>
+    request<{ schema: string; table: string; columns: { name: string; dataType: string; isNullable: string }[] }>(
+      `/connections/postgres/columns${qs({ schema, table })}`,
+    ),
+  clickhouseInfo: (database?: string) =>
+    request<{
+      ok: boolean;
+      message: string;
+      version?: string;
+      database?: string | null;
+      databases?: string[];
+      tables?: string[];
+      config: { url: string; user: string; database: string; passwordSet: boolean };
+    }>(`/connections/clickhouse${qs({ database })}`),
+  clickhouseColumns: (database: string, table: string) =>
+    request<{ database: string; table: string; columns: { name: string; type: string }[] }>(
+      `/connections/clickhouse/columns${qs({ database, table })}`,
+    ),
+  testConnection: (source: string, database?: string) =>
+    request<{ source: string; ok: boolean; message: string; error?: string }>(
+      `/connections/test${qs({ source, database })}`,
+    ),
+
   /** Обязательный формат экспорта КАМАЗ (11 полей), серверный CSV. */
   exportRequirementsUrl: (f: Filters, limit = 20000) =>
     `${BASE}/exports/requirements${qs({ ...filterParams(f), limit })}`,

@@ -27,7 +27,7 @@ npm run dev          # frontend на 5173 (прокси /api → 3001) + backend
 
 ```bash
 npm run typecheck    # TypeScript: frontend + backend
-npm test             # vitest: 41 тест (модель, календарь, API, дымовой, монтирование)
+npm test             # vitest: 43 теста (модель, календарь, API, БД-диагностика, дымовой, монтирование)
 npm run build        # production-сборка в dist/
 ```
 
@@ -92,6 +92,22 @@ npm run build        # production-сборка в dist/
 Источник передаётся параметром `source` в API-запросе; сервер выбирает адаптер без перезапуска и без
 изменения UI-компонентов. При недоступности запрошенного источника происходит явный fallback на mock
 с предупреждением в ответе (`meta.warning`).
+
+## Подключение к PostgreSQL и ClickHouse
+
+Настройка — переменными окружения на сервере (`.env` по образцу `.env.example`), браузер к БД не обращается.
+Проверка подключения: шапка → ⚙ «Настройки подключения» → «Проверить PostgreSQL» / «Проверить ClickHouse»,
+либо из командной строки:
+
+```bash
+npx tsx scripts/db-probe.ts          # статус, версия, схема, таблицы, колонки
+docker compose up -d                 # локальная песочница PostgreSQL + ClickHouse
+npx tsx scripts/seed-demo.ts         # загрузить демо-модель в песочницу (только тестовая БД!)
+```
+
+API диагностики: `/api/v1/connections/status`, `/connections/test`, `/connections/postgres`,
+`/connections/postgres/columns`, `/connections/clickhouse`, `/connections/clickhouse/columns`.
+Подробности и таблица готовности адаптеров — в [docs/db-connection.md](docs/db-connection.md).
 
 ## Подключение реальной версии 5066
 

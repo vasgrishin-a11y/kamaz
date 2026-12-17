@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import type { CalculationRun, PlanningScenario } from '../../shared/types.js';
 import { useApp } from '../state/store.jsx';
-import { setSource } from '../api/client.js';
+import { api, setSource } from '../api/client.js';
 import { fmtDateTime, nf } from '../utils/format.js';
 
 export interface ConnectionInfo {
@@ -22,6 +22,27 @@ interface Props {
   calculationStatus: string | null;
 }
 
+interface PgInfo {
+  ok: boolean;
+  message: string;
+  serverVersion?: string;
+  schema?: string | null;
+  schemaCandidates?: string[];
+  tables?: string[];
+  dataTablesPresent?: string[];
+  config: { host: string; port: number; database: string; user: string; schema: string; metaDatabase: string; passwordSet: boolean };
+}
+
+interface ChInfo {
+  ok: boolean;
+  message: string;
+  version?: string;
+  database?: string | null;
+  databases?: string[];
+  tables?: string[];
+  config: { url: string; user: string; database: string; passwordSet: boolean };
+}
+
 const SOURCE_OPTIONS = [
   { value: 'mock', label: 'Демонстрационные данные (mock)' },
   { value: 'postgres', label: 'PostgreSQL — pgs_app_data_db' },
@@ -32,6 +53,36 @@ const SOURCE_OPTIONS = [
 export function Header({ scenarios, runs, connection, portfolio, calculationStatus }: Props) {
   const { filters, setFilters, theme, toggleTheme, demoMode, setDemoMode, source, setSource: setAppSource, lastUpdate, refresh } = useApp();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [pgTest, setPgTest] = useState<{ loading: boolean; result: PgInfo | null; error: string | null }>({
+    loading: false,
+    result: null,
+    error: null,
+  });
+  const [chTest, setChTest] = useState<{ loading: boolean; result: ChInfo | null; error: string | null }>({
+    loading: false,
+    result: null,
+    error: null,
+  });
+
+  const runPgTest = async () => {
+    setPgTest({ loading: true, result: null, error: null });
+    try {
+      const r = await api.postgresInfo();
+      setPgTest({ loading: false, result: r.data, error: null });
+    } catch (e) {
+      setPgTest({ loading: false, result: null, error: (e as Error).message });
+    }
+  };
+
+  const runChTest = async () => {
+    setChTest({ loading: true, result: null, error: null });
+    try {
+      const r = await api.clickhouseInfo();
+      setChTest({ loading: false, result: r.data, error: null });
+    } catch (e) {
+      setChTest({ loading: false, result: null, error: (e as Error).message });
+    }
+  };
 
   const scenario = scenarios.find((s) => s.id === filters.scenarioId) ?? scenarios[0];
   const scenarioRuns = runs.filter((r) => r.key && r.scenarioId === filters.scenarioId);
@@ -175,10 +226,102 @@ export function Header({ scenarios, runs, connection, portfolio, calculationStat
               <dd>{connection?.config?.chDatabase ?? '—'}</dd>
             </dl>
             <div className="divider" />
+
+            <h3>PostgreSQL — pgs_app_data_db</h3>
+            <dl className="kv">
+              <dt>Сервер</dt>
+              <dd>
+                {connection?.config?.pgHost ?? '—'}:{connection?.config?.pgPort ?? '—'}
+              </dd>
+              <dt>База / схема</dt>
+              <dd>
+                {connection?.config?.pgDatabase ?? '—'} / {connection?.config?.pgSchema ?? '—'}
+              </dd>
+              <dt>Пользователь</dt>
+              <dd>{connection?.config?.pgUser ?? '—'}</dd>
+            </dl>
+            <div style={{ display: 'flex', gap: 8, marginTop: 10, alignItems: 'center' }}>
+              <button className="btn sm" onClick={runPgTest} disabled={pgTest.loading}>
+                {pgTest.loading ? 'Проверяем…' : 'Проверить PostgreSQL'}
+              </button>
+              {pgTest.error && <span className="small" style={{ color: 'var(--err)' }}>{pgTest.error}</span>}
+            </div>
+            {pgTest.result && (
+              <div style={{ marginTop: 10 }}>
+                <div className="small">
+                  <span className={`status-dot ${pgTest.result.ok ? '' : 'warn'}`} /> {pgTest.result.message}
+                </div>
+                {pgTest.result.ok && (
+                  <>
+                    <dl className="kv" style={{ marginTop: 8 }}>
+                      <dt>Версия сервера</dt>
+                      <dd>{pgTest.result.serverVersion ?? '—'}</dd>
+                      <dt>Схема</dt>
+                      <dd>{pgTest.result.schema ?? '—'}</dd>
+                      <dt>Таблиц в схеме</dt>
+                      <dd>{pgTest.result.tables?.length ?? 0}</dd>
+                      <dt>Кандидаты public_NNNN</dt>
+                      <dd>{(pgTest.result.schemaCandidates ?? []).join(', ') || '—'}</dd>
+                    </dl>
+                    <div className="small muted">Таблицы In.Plan, найденные в схеме:</div>
+                    <div className="pill-row" style={{ marginTop: 6 }}>
+                      {(pgTest.result.dataTablesPresent ?? []).map((t) => (
+                        <span key={t} className="badge ok">
+                          {t}
+                        </span>
+                      ))}
+                      {(pgTest.result.dataTablesPresent ?? []).length === 0 && (
+                        <span className="badge warn">не найдены</span>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            <div className="divider" />
+
+            <h3>ClickHouse — Data_public_5066</h3>
+            <dl className="kv">
+              <dt>URL</dt>
+              <dd>{connection?.config?.chUrl ?? '—'}</dd>
+              <dt>База</dt>
+              <dd>{connection?.config?.chDatabase ?? '—'}</dd>
+              <dt>Пользователь</dt>
+              <dd>{connection?.config?.chUser ?? '—'}</dd>
+            </dl>
+            <div style={{ display: 'flex', gap: 8, marginTop: 10, alignItems: 'center' }}>
+              <button className="btn sm" onClick={runChTest} disabled={chTest.loading}>
+                {chTest.loading ? 'Проверяем…' : 'Проверить ClickHouse'}
+              </button>
+              {chTest.error && <span className="small" style={{ color: 'var(--err)' }}>{chTest.error}</span>}
+            </div>
+            {chTest.result && (
+              <div style={{ marginTop: 10 }}>
+                <div className="small">
+                  <span className={`status-dot ${chTest.result.ok ? '' : 'warn'}`} /> {chTest.result.message}
+                </div>
+                {chTest.result.ok && (
+                  <dl className="kv" style={{ marginTop: 8 }}>
+                    <dt>Версия</dt>
+                    <dd>{chTest.result.version ?? '—'}</dd>
+                    <dt>База</dt>
+                    <dd>{chTest.result.database ?? '—'}</dd>
+                    <dt>Таблиц в базе</dt>
+                    <dd>{chTest.result.tables?.length ?? 0}</dd>
+                    <dt>Базы</dt>
+                    <dd>{(chTest.result.databases ?? []).join(', ') || '—'}</dd>
+                  </dl>
+                )}
+              </div>
+            )}
+
+            <div className="divider" />
             <p className="small muted">
               Для подключения реальной версии 5066 задайте переменные окружения (см. <code>.env.example</code>) и
               перезапустите сервер: <code>PGHOST, PGUSER, PGPASSWORD, PGSCHEMA=public_5066, CH_URL, CH_USER, CH_PASSWORD</code>.
-              Используются только запросы <code>SELECT</code>.
+              Используются только запросы <code>SELECT</code>. Учётные данные в браузер не передаются.
+              Подробности — в <code>docs/db-connection.md</code>.
             </p>
           </div>
         </div>

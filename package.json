@@ -16,7 +16,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "start": "tsx server/index.ts",
-    "serve": "npm run build && tsx server/index.ts"
+    "serve": "npm run build && tsx server/index.ts",
+    "db:probe": "tsx scripts/db-probe.ts",
+    "db:seed": "tsx scripts/seed-demo.ts"
   },
   "dependencies": {
     "cors": "^2.8.5",
