@@ -54,7 +54,7 @@ export interface CalculationRun {
   portfolioId: string | null;
   airflowRunId?: string | null;
   note?: string;
-  /** true — это демонстрационный (mock) результат, а не фактический прогон In.Plan. */
+  /** true — это демонстрационный (mock) результат, а не фактический результат In.Plan. */
   demo: boolean;
 }
 

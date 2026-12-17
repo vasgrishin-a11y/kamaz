@@ -128,7 +128,7 @@ function buildRuns(portfolioId: string, meta: TestPortfolio, requirementRows: nu
     errorCount: 0,
     calendarCode,
     portfolioId,
-    note: 'Демонстрационный прогон на модели In.Plan (не фактический запуск).',
+    note: 'Модельная оценка (демо). Не является фактическим результатом In.Plan.',
     demo: true,
   });
   return [
@@ -173,7 +173,7 @@ function buildPerformance(portfolioId: string, meta: TestPortfolio, rows: number
       startedAt: spec.startedAt,
       finishedAt: isoPlusMs(spec.startedAt, spec.durationMs),
       demo: true,
-      note: 'Модельная оценка времени (демо). Не является результатом прогона In.Plan.',
+      note: 'Модельная оценка времени (демо). Не является фактическим результатом In.Plan.',
     };
   });
 }
