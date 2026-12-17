@@ -265,6 +265,7 @@ export interface PerformanceMetric {
   ordersPerSecond: number | null;
   rowsPerSecond: number | null;
   startedAt: string | null;
+  calendarCode?: string | null;
   demo: boolean;
   note: string | null;
 }

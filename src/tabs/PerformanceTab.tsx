@@ -2,9 +2,8 @@ import React from 'react';
 import { useApp, useApi } from '../state/store.jsx';
 import { api } from '../api/client.js';
 import { Card, Loading, ErrorState, Banner, Badge, EmptyState, SectionTitle, StatusBadge } from '../components/ui.jsx';
-import { LineChart, Bars } from '../components/Charts.jsx';
+import { Bars } from '../components/Charts.jsx';
 import { nf, fmtMs, fmtSpeed, fmtDateTime } from '../utils/format.js';
-import type { PerformanceMetric } from '../../shared/types.js';
 
 const HYPNO_STATUS: Record<string, { tone: 'neutral' | 'info' | 'ok' | 'warn' | 'err'; label: string }> = {
   not_checked: { tone: 'neutral', label: 'Не проверено' },
@@ -15,153 +14,159 @@ const HYPNO_STATUS: Record<string, { tone: 'neutral' | 'info' | 'ok' | 'warn' | 
   error: { tone: 'err', label: 'Ошибка выполнения' },
 };
 
-function median(values: number[]): number | null {
-  if (!values.length) return null;
-  const a = values.slice().sort((x, y) => x - y);
-  const mid = Math.floor(a.length / 2);
-  return a.length % 2 ? a[mid] : (a[mid - 1] + a[mid]) / 2;
-}
-
 export function PerformanceTab() {
   const { filters, demoMode, refreshToken } = useApp();
   const perf = useApi(() => api.performance(), [refreshToken]);
   const quality = useApi(() => api.dataQuality(filters), [filters, refreshToken]);
 
   const data = perf.data;
-
-  const allRuns = (data?.portfolios ?? []).flatMap((p) => p.runs);
-  const measured = allRuns.filter((r) => r.durationMs != null && !r.demo);
-  const modelRuns = allRuns.filter((r) => r.demo);
+  const portfolio = data?.portfolios[0] ?? null;
+  const runs = portfolio?.runs ?? [];
 
   return (
     <div style={{ display: 'grid', gap: 14 }}>
       {demoMode && (
         <div className="biz-note">
           <strong>Что показываем бизнесу:</strong> проверяем не только красивую визуализацию цепочки,
-          но и работоспособность подхода на объёмах, сопоставимых с реальными задачами КАМАЗ.
+          но и работоспособность подхода на целевом объёме — 12 000 заказов.
         </div>
       )}
 
       <Banner tone="warn" title="Производительность In.Plan не подтверждена фактическими прогонами">
-        Показаны только фактически подтверждённые результаты. Числа для портфелей 120 и 1 200 в демо-режиме —
-        модельные оценки и четко помечены. Для портфеля 12 000 измерения отсутствуют. Гипотетическая кривая
-        не строится как подтверждённый результат.
+        Показаны только фактически подтверждённые результаты. Числа в демо-режиме — модельные оценки и
+        чётко помечены. Фактический запуск версии 5066 с заполнением результирующих таблиц не подтверждён.
+        Гипотетическая кривая не выдаётся за подтверждённый результат.
       </Banner>
 
       {perf.loading && <Loading label="Читаем метрики производительности…" />}
       {perf.error && <ErrorState message={perf.error} onRetry={perf.reload} />}
 
-      {data && (
+      {data && portfolio && (
         <>
-          <div className="grid cols-3">
-            {data.portfolios.map((p) => {
-              const runs = p.runs;
-              const last = runs[runs.length - 1];
-              const okRuns = runs.filter((r) => r.status === 'success');
-              return (
-                <Card key={p.id}>
-                  <div className="card-head">
-                    <h3>{p.name}</h3>
-                    <span style={{ flex: 1 }} />
-                    <StatusBadge status={p.status} />
-                  </div>
-                  <dl className="kv" style={{ marginBottom: 10 }}>
-                    <dt>Входных заказов</dt>
-                    <dd>{nf(p.orderCount)}</dd>
-                    <dt>Статус запуска</dt>
-                    <dd>{p.status === 'no_data' ? 'Расчёт не выполнялся' : 'Есть запуски'}</dd>
-                    <dt>Продолжительность</dt>
-                    <dd>{last?.durationMs != null ? fmtMs(last.durationMs) : '—'}</dd>
-                    <dt>Плановых заказов</dt>
-                    <dd>{last?.ordersOut != null ? nf(last.ordersOut) : '—'}</dd>
-                    <dt>Строк потребности</dt>
-                    <dd>{last?.requirementRows != null ? nf(last.requirementRows) : '—'}</dd>
-                    <dt>Ошибок</dt>
-                    <dd>{last?.errorCount != null ? nf(last.errorCount) : '—'}</dd>
-                    <dt>Последний запуск</dt>
-                    <dd>{last?.startedAt ? fmtDateTime(last.startedAt) : '—'}</dd>
-                  </dl>
-                  {last?.note && <div className="small muted">{last.note}</div>}
-                  <div className="pill-row" style={{ marginTop: 8 }}>
-                    {runs.map((r) => (
-                      <span key={r.runId} className={`badge ${r.demo ? 'warn' : 'ok'}`}>
-                        {r.runId}
-                        {r.demo ? ' · модель' : ''}
-                      </span>
-                    ))}
-                  </div>
-                </Card>
-              );
-            })}
-          </div>
-
-          <Card
-            title="Время расчёта от размера портфеля"
-            sub="Ось X — размер портфеля, ось Y — фактическое время расчёта. Повторные измерения показаны разбросом."
-          >
-            {measured.length || modelRuns.length ? (
-              <LineChart
-                series={[
-                  {
-                    name: 'Фактические прогоны In.Plan',
-                    color: 'var(--ok)',
-                    points: measured.map((r) => ({ x: r.ordersIn, y: (r.durationMs ?? 0) / 1000 })),
-                  },
-                  {
-                    name: 'Модельная оценка (демо)',
-                    color: 'var(--accent)',
-                    dashed: true,
-                    points: modelRuns.map((r) => ({ x: r.ordersIn, y: (r.durationMs ?? 0) / 1000 })),
-                  },
-                ]}
-                yLabel="время, с"
-                formatY={(v) => nf(v, 1)}
-              />
-            ) : (
-              <EmptyState title="Измерения отсутствуют" text="Фактические прогоны In.Plan не зафиксированы. Структура сравнения готова: как только появятся реальные измерения, они будут показаны здесь." />
-            )}
-            <div className="small muted" style={{ marginTop: 8 }}>
-              Медиана по портфелям с повторными измерениями:{' '}
-              {(() => {
-                const meds = data.portfolios
-                  .map((p) => median(p.runs.filter((r) => r.durationMs != null).map((r) => r.durationMs!)))
-                  .filter((v): v is number => v != null);
-                return meds.length ? meds.map((m) => fmtMs(m)).join(' · ') : '—';
-              })()}
+          <Card>
+            <div className="card-head">
+              <h3>
+                Версия {data.demo ? '5066' : '—'} · {portfolio.name}
+              </h3>
+              <span style={{ flex: 1 }} />
+              <StatusBadge status={portfolio.status} />
+            </div>
+            <dl className="kv">
+              <dt>Входных заказов</dt>
+              <dd>{nf(portfolio.orderCount)}</dd>
+              <dt>Статус</dt>
+              <dd>{portfolio.status === 'no_data' ? 'Расчёт не выполнялся' : 'Есть запуски'}</dd>
+              <dt>Число запусков</dt>
+              <dd>{nf(runs.length)}</dd>
+              <dt>Длительность (медиана)</dt>
+              <dd>
+                {(() => {
+                  const d = runs.filter((r) => r.durationMs != null).map((r) => r.durationMs!);
+                  if (!d.length) return '—';
+                  d.sort((a, b) => a - b);
+                  const mid = Math.floor(d.length / 2);
+                  const med = d.length % 2 ? d[mid] : (d[mid - 1] + d[mid]) / 2;
+                  return fmtMs(med);
+                })()}
+              </dd>
+              <dt>Последний запуск</dt>
+              <dd>{runs[0]?.startedAt ? fmtDateTime(runs[0].startedAt) : '—'}</dd>
+              <dt>Демонстрационные данные</dt>
+              <dd>{data.demo ? 'да' : 'нет'}</dd>
+            </dl>
+            <div className="pill-row" style={{ marginTop: 10 }}>
+              {runs.map((r) => (
+                <span key={r.runId} className={`badge ${r.demo ? 'warn' : 'ok'}`}>
+                  {r.runId}
+                  {r.demo ? ' · модель' : ''}
+                </span>
+              ))}
             </div>
           </Card>
 
-          <div className="grid cols-2">
-            <Card title="Производительность, заказов/сек" sub="Только измеренные прогоны">
-              {modelRuns.some((r) => r.ordersPerSecond != null) ? (
+          <Card title="Запуски расчёта" sub="Один вариант — несколько запусков (datasetid + runid), без смешивания">
+            {runs.length ? (
+              <div className="tbl-wrap">
+                <table className="tbl">
+                  <thead>
+                    <tr>
+                      <th>Запуск</th>
+                      <th>Календарь</th>
+                      <th>Статус</th>
+                      <th className="num">Длительность</th>
+                      <th className="num">Заказов/с</th>
+                      <th className="num">Строк/с</th>
+                      <th className="num">Ошибок</th>
+                      <th>Примечание</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {runs.map((r) => (
+                      <tr key={r.runId}>
+                        <td className="code">{r.runId}</td>
+                        <td>{r.calendarCode ?? '—'}</td>
+                        <td>
+                          <StatusBadge status={r.status} />
+                        </td>
+                        <td className="num">{r.durationMs != null ? fmtMs(r.durationMs) : '—'}</td>
+                        <td className="num">{fmtSpeed(r.ordersPerSecond)}</td>
+                        <td className="num">{fmtSpeed(r.rowsPerSecond)}</td>
+                        <td className="num">{nf(r.errorCount)}</td>
+                        <td className="sub">{r.note ?? '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <EmptyState title="Запуски отсутствуют" text="Фактические запуски In.Plan не зафиксированы." />
+            )}
+          </Card>
+
+          <div className="grid cols-3">
+            <Card title="Длительность расчёта" sub="по запускам, с">
+              {runs.some((r) => r.durationMs != null) ? (
                 <Bars
-                  data={modelRuns
-                    .filter((r) => r.ordersPerSecond != null)
-                    .map((r) => ({ label: nf(r.ordersIn), value: r.ordersPerSecond ?? 0 }))}
+                  data={runs
+                    .filter((r) => r.durationMs != null)
+                    .map((r) => ({ label: r.runId.replace('RUN-5066-', ''), value: (r.durationMs ?? 0) / 1000 }))}
                   height={180}
                 />
               ) : (
-                <EmptyState title="Нет измерений" text="Фактическая производительность не зафиксирована." />
+                <EmptyState title="Нет измерений" text="Фактические измерения отсутствуют." />
               )}
             </Card>
-            <Card title="Производительность, строк раскрытия BOM/сек" sub="Только измеренные прогоны">
-              {modelRuns.some((r) => r.rowsPerSecond != null) ? (
+            <Card title="Производительность, заказов/сек" sub="по запускам">
+              {runs.some((r) => r.ordersPerSecond != null) ? (
                 <Bars
-                  data={modelRuns
-                    .filter((r) => r.rowsPerSecond != null)
-                    .map((r) => ({ label: nf(r.ordersIn), value: r.rowsPerSecond ?? 0 }))}
+                  data={runs
+                    .filter((r) => r.ordersPerSecond != null)
+                    .map((r) => ({ label: r.runId.replace('RUN-5066-', ''), value: r.ordersPerSecond ?? 0 }))}
                   height={180}
                   color="var(--magenta)"
                 />
               ) : (
-                <EmptyState title="Нет измерений" text="Фактическая производительность не зафиксирована." />
+                <EmptyState title="Нет измерений" text="Фактические измерения отсутствуют." />
+              )}
+            </Card>
+            <Card title="Строк раскрытия BOM/сек" sub="по запускам">
+              {runs.some((r) => r.rowsPerSecond != null) ? (
+                <Bars
+                  data={runs
+                    .filter((r) => r.rowsPerSecond != null)
+                    .map((r) => ({ label: r.runId.replace('RUN-5066-', ''), value: r.rowsPerSecond ?? 0 }))}
+                  height={180}
+                  color="var(--ok)"
+                />
+              ) : (
+                <EmptyState title="Нет измерений" text="Фактические измерения отсутствуют." />
               )}
             </Card>
           </div>
 
           <Card title="Матрица проверки гипотез" sub="Статус «подтверждено» присваивается только при выполнении заранее определённых критериев">
             <div className="hypo">
-              {data.hypothesis.map((h) => {
+              {(data.hypothesis ?? []).map((h) => {
                 const s = HYPNO_STATUS[h.status] ?? HYPNO_STATUS.not_checked;
                 return (
                   <div className="hypo-card" key={h.key}>
@@ -198,7 +203,7 @@ export function PerformanceTab() {
                         </tr>
                       </thead>
                       <tbody>
-                        {quality.data.validations.map((v) => (
+                        {(quality.data.validations ?? []).map((v) => (
                           <tr key={v.code}>
                             <td className="code">{v.code}</td>
                             <td>
@@ -230,7 +235,7 @@ export function PerformanceTab() {
                         </tr>
                       </thead>
                       <tbody>
-                        {quality.data.lineage.map((l, i) => (
+                        {(quality.data.lineage ?? []).map((l, i) => (
                           <tr key={i}>
                             <td className="code">{l.field}</td>
                             <td>{l.label}</td>

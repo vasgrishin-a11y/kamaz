@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import type { CalculationRun, PlanningScenario, TestPortfolio } from '../../shared/types.js';
+import type { CalculationRun, PlanningScenario } from '../../shared/types.js';
 import { useApp } from '../state/store.jsx';
 import { setSource } from '../api/client.js';
 import { fmtDateTime } from '../utils/format.js';
@@ -16,7 +16,6 @@ export interface ConnectionInfo {
 interface Props {
   scenarios: PlanningScenario[];
   runs: CalculationRun[];
-  portfolios: TestPortfolio[];
   connection: ConnectionInfo | null;
 }
 
@@ -27,7 +26,7 @@ const SOURCE_OPTIONS = [
   { value: 'auto', label: 'Автоматически (сначала БД)' },
 ];
 
-export function Header({ scenarios, runs, portfolios, connection }: Props) {
+export function Header({ scenarios, runs, connection }: Props) {
   const { filters, setFilters, theme, toggleTheme, demoMode, setDemoMode, source, setSource: setAppSource, lastUpdate, refresh } = useApp();
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -96,19 +95,6 @@ export function Header({ scenarios, runs, portfolios, connection }: Props) {
           {scenarioRuns.map((r) => (
             <option key={r.key.runId} value={r.key.runId}>
               {r.key.runId} · {r.status === 'no_data' ? 'нет данных' : r.calendarCode ?? '—'}
-            </option>
-          ))}
-        </select>
-
-        <select
-          className="top-select"
-          value={filters.portfolioId ?? 'p1200'}
-          onChange={(e) => setFilters({ portfolioId: e.target.value, orderId: null, orderLineId: null })}
-          title="Тестовый портфель заказов"
-        >
-          {portfolios.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
             </option>
           ))}
         </select>

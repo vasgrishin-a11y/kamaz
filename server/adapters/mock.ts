@@ -312,8 +312,8 @@ export class MockDataAdapter implements DataAdapter {
   // ── Внутренние помощники ──────────────────────────────────────────────────
 
   private resolvePortfolio(filters: Filters) {
-    const id = filters.portfolioId ?? 'p1200';
-    return getPortfolio(id) ?? getPortfolio('p120')!;
+    const id = filters.portfolioId ?? 'p12000';
+    return getPortfolio(id) ?? getPortfolio('p12000')!;
   }
 
   private resolveCalendar(filters: Filters) {

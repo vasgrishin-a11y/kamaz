@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { getMaster, PURCHASE_COUNT, RAW_COUNT } from '../server/mock/master.js';
 import {
+  PORTFOLIOS,
   SCENARIO,
   explodeOrderLine,
   getPortfolio,
@@ -69,26 +70,27 @@ describe('мастер-данные демо-модели', () => {
   });
 });
 
-describe('портфели и заказы', () => {
-  it('портфели 120 / 1 200 / 12 000 заказов сгенерированы', () => {
-    for (const id of ['p120', 'p1200', 'p12000']) {
-      const p = getPortfolio(id)!;
-      expect(p.orders.length).toBe(p.meta.orderCount);
-      expect(p.orders.every((r) => r.lines.length >= 1)).toBe(true);
-    }
+describe('версия и заказы', () => {
+  it('один вариант: версия на 12 000 заказов', () => {
+    expect(PORTFOLIOS.length).toBe(1);
+    expect(PORTFOLIOS[0].id).toBe('p12000');
+    expect(PORTFOLIOS[0].orderCount).toBe(12000);
+    const p = getPortfolio('p12000')!;
+    expect(p.orders.length).toBe(12000);
+    expect(p.orders.every((r) => r.lines.length >= 1)).toBe(true);
   });
 
   it('у каждого заказа есть позиция и продукт из портфеля', () => {
-    const p = getPortfolio('p1200')!;
+    const p = getPortfolio('p12000')!;
     for (const rec of p.orders) {
       expect(rec.lines.length).toBeGreaterThanOrEqual(1);
-      expect(rec.order.portfolioId).toBe('p1200');
+      expect(rec.order.portfolioId).toBe('p12000');
       expect(p.meta.variants).toContain(rec.order.productCode);
     }
   });
 
   it('KPI «строки потребности» согласован с раскрытием спецификаций', () => {
-    const p = getPortfolio('p120')!;
+    const p = getPortfolio('p12000')!;
     const byProduct = new Map(master.products.map((x) => [x.productCode, x.components.length]));
     let expected = 0;
     for (const rec of p.orders) for (const l of rec.lines) expected += byProduct.get(l.productCode)!;
@@ -96,7 +98,7 @@ describe('портфели и заказы', () => {
   });
 
   it('агрегаты по неделям и подразделениям непротиворечивы', () => {
-    const p = getPortfolio('p1200')!;
+    const p = getPortfolio('p12000')!;
     const weekSum = p.weekly.reduce((a, b) => a + b.orders, 0);
     const lines = p.orders.reduce((a, r) => a + r.lines.length, 0);
     expect(weekSum).toBe(lines);
@@ -107,11 +109,11 @@ describe('портфели и заказы', () => {
 });
 
 describe('раскрытие BOM и прослеживаемость', () => {
-  const portfolio = getPortfolio('p120')!;
+  const portfolio = getPortfolio('p12000')!;
   const rec = portfolio.orders[0];
   const line = rec.lines[0];
   const calendar = master.calendars.find((c) => c.code === 'W8')!;
-  const runKey = getRunKeyFor('p120', 'RUN-5066-A');
+  const runKey = getRunKeyFor('p12000', 'RUN-5066-A');
   const { nodes, requirements, maxDepth } = explodeOrderLine(rec.order, line, calendar, runKey);
 
   it('каждый узел имеет однозначный путь до заказа', () => {

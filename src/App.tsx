@@ -14,7 +14,7 @@ const TABS: { key: TabKey; label: string; hint: string }[] = [
   { key: 'network', label: 'Производственная цепочка', hint: 'предприятия и потоки' },
   { key: 'orders', label: 'Позаказная детализация', hint: 'Order-Based Planning' },
   { key: 'schedule', label: 'Календарное планирование', hint: 'время и календари' },
-  { key: 'performance', label: 'Производительность', hint: '120 / 1 200 / 12 000' },
+  { key: 'performance', label: 'Производительность', hint: '12 000 заказов' },
 ];
 
 function Shell() {
@@ -39,7 +39,6 @@ function Shell() {
       <Header
         scenarios={scenarios.data ?? []}
         runs={runs.data ?? []}
-        portfolios={portfolios.data ?? []}
         connection={conn}
       />
       <FilterBar locations={locations.data ?? []} portfolios={portfolios.data ?? []} />

@@ -40,7 +40,7 @@ Five dashboard tabs  (src/tabs/*)
 
 ```json
 { "data": { ... }, "meta": { "source": "mock", "demo": true, "scenarioId": 5066, "runKey": null,
-  "portfolioId": "p1200", "generatedAt": "...", "elapsedMs": 12, "warning": null } }
+  "portfolioId": "p12000", "generatedAt": "...", "elapsedMs": 12, "warning": null } }
 ```
 
 Эндпоинты: `health`, `connections/status`, `scenarios`, `scenarios/:id/runs`, `portfolios`,

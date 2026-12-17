@@ -12,10 +12,7 @@ import App from '../src/App.js';
 
 const stub: Record<string, unknown> = {
   '/scenarios': [{ id: 5066, code: '5066', name: 'Версия 5066', status: 'active' }],
-  '/portfolios': [
-    { id: 'p120', name: '120 заказов', orderCount: 120, variants: ['54901'] },
-    { id: 'p1200', name: '1 200 заказов', orderCount: 1200, variants: ['54901'] },
-  ],
+  '/portfolios': [{ id: 'p12000', name: '12 000 заказов', orderCount: 12000, variants: ['54901', '6565'] }],
   '/calendars': [{ code: 'W8', name: '7/7', days: [], dayStartMinute: 420, confirmed: true }],
   '/locations': [{ code: 'KAMZ', name: 'Камский автомобильный завод', type: 'plant' }],
   '/connections/status': { source: 'mock', demo: true, available: true, message: 'ok', warning: null, config: {} },

@@ -34,7 +34,7 @@ export interface AppState {
 const DEFAULT_FILTERS: Filters = {
   scenarioId: 5066,
   runKey: null,
-  portfolioId: 'p1200',
+  portfolioId: 'p12000',
   orderId: null,
   orderLineId: null,
   productCode: null,

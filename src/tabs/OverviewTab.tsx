@@ -40,14 +40,14 @@ export function OverviewTab() {
         </Banner>
       )}
 
-      {overview.loading && <Loading label="Считаем агрегаты по портфелю…" />}
+      {overview.loading && <Loading label="Считаем агрегаты по версии…" />}
       {overview.error && <ErrorState message={overview.error} onRetry={overview.reload} />}
 
       {data && (
         <>
           <div className="grid kpi" style={{ marginBottom: 14 }}>
-            <Kpi label="Заказы в портфеле" value={data.kpi.ordersInPortfolio} tone="accent" info={kpiDefs.ordersInPortfolio} sub={filters.portfolioId ?? ''} />
-            <Kpi label="Подтверждено расчётом" value={data.kpi.ordersConfirmed} tone="green" info={kpiDefs.ordersConfirmed} sub={`${nf((data.kpi.ordersConfirmed / Math.max(1, data.kpi.ordersInPortfolio)) * 100, 1)}% портфеля`} />
+            <Kpi label="Заказы в версии" value={data.kpi.ordersInPortfolio} tone="accent" info={kpiDefs.ordersInPortfolio} sub="12 000 заказов" />
+            <Kpi label="Подтверждено расчётом" value={data.kpi.ordersConfirmed} tone="green" info={kpiDefs.ordersConfirmed} sub={`${nf((data.kpi.ordersConfirmed / Math.max(1, data.kpi.ordersInPortfolio)) * 100, 1)}% версии`} />
             <Kpi label="Плановые заказы" value={data.kpi.planOrders} tone="blue" info={kpiDefs.planOrders} sub="по позициям клиентских заказов" />
             <Kpi label="Строки потребности" value={data.kpi.requirementRows} tone="magenta" info={kpiDefs.requirementRows} sub="после раскрытия BOM" />
             <Kpi label="Максимальная глубина BOM" value={data.kpi.maxBomDepth} tone="orange" info={kpiDefs.maxBomDepth} sub="уровней от готового изделия" />

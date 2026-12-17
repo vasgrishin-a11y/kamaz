@@ -28,7 +28,7 @@ datasetId : runId : orderLineId : bomPath(‘>’)
 |---|---|---|---|
 | `PlanningScenario` | `id` (5066) | code, name, horizon, processProfileId | метаданные / mock |
 | `CalculationRun` | `RunKey{scenarioId, datasetId, runId, mapperRunId}` | status, startedAt, durationMs, ordersIn/Out, requirementRows, calendarCode | журнал запусков |
-| `TestPortfolio` | `id` (p120/p1200/p12000) | orderCount, variants | договорённость / запуски |
+| `TestPortfolio` | `id` (p12000) | orderCount, variants | договорённость / запуски |
 | `CustomerOrder` | `orderId` | productCode, quantity, releaseDate/Time, plant, status, priority | independent_demand |
 | `OrderLine` | `orderId + lineId` | productCode, quantity, releaseDate/Time, releaseWeek | independent_demand |
 | `Product` / `Material` | `code` | name, kind, uom, phantom, purchase | item, sku, bom |

@@ -57,26 +57,11 @@ export const SCENARIO: PlanningScenario = {
 
 export const PORTFOLIOS: TestPortfolio[] = [
   {
-    id: 'p120',
-    name: '120 заказов',
-    orderCount: 120,
-    description: 'Минимальный тестовый портфель: проверка логики и прослеживаемости.',
-    variants: ['54901', '6565', '4350'],
-    source: 'mock',
-  },
-  {
-    id: 'p1200',
-    name: '1 200 заказов',
-    orderCount: 1200,
-    description: 'Промежуточный портфель: проверка агрегаций и отзывчивости интерфейса.',
-    variants: ['54901', '5490NE', '6565', '65206', '4350'],
-    source: 'mock',
-  },
-  {
     id: 'p12000',
     name: '12 000 заказов',
     orderCount: 12000,
-    description: 'Целевой портфель: проверка масштабируемости на горизонте 01.11–31.12.2026.',
+    description:
+      'Единственная версия демо: целевой портфель 12 000 заказов на горизонте 01.11–31.12.2026.',
     variants: ['54901', '5490NE', '6565', '65206', '4350', '6560', '54905'],
     source: 'mock',
   },
@@ -132,93 +117,38 @@ export function getRunKeyFor(portfolioId: string, runId: string): RunKey {
 
 function buildRuns(portfolioId: string, meta: TestPortfolio, requirementRows: number, lines: number): CalculationRun[] {
   const key = (runId: string) => getRunKeyFor(portfolioId, runId);
-  const base: CalculationRun[] = [
-    {
-      key: key('RUN-5066-A'),
-      scenarioId: SCENARIO.id,
-      status: 'success',
-      startedAt: '2026-10-28T07:00:00Z',
-      finishedAt: '2026-10-28T07:06:40Z',
-      durationMs: 400_000,
-      ordersIn: meta.orderCount,
-      ordersOut: lines,
-      requirementRows,
-      errorCount: 0,
-      calendarCode: 'W8',
-      portfolioId,
-      note: 'Демонстрационный прогон на модели In.Plan (не фактический запуск).',
-      demo: true,
-    },
-    {
-      key: key('RUN-5066-B'),
-      scenarioId: SCENARIO.id,
-      status: 'success',
-      startedAt: '2026-10-29T07:00:00Z',
-      finishedAt: '2026-10-29T07:08:30Z',
-      durationMs: 510_000,
-      ordersIn: meta.orderCount,
-      ordersOut: lines,
-      requirementRows,
-      errorCount: 0,
-      calendarCode: 'D5',
-      portfolioId,
-      note: 'Демонстрационный прогон на модели In.Plan (не фактический запуск).',
-      demo: true,
-    },
+  const mk = (runId: string, calendarCode: string, startedAt: string, finishedAt: string, durationMs: number) => ({
+    key: key(runId),
+    scenarioId: SCENARIO.id,
+    status: 'success' as const,
+    startedAt,
+    finishedAt,
+    durationMs,
+    ordersIn: meta.orderCount,
+    ordersOut: lines,
+    requirementRows,
+    errorCount: 0,
+    calendarCode,
+    portfolioId,
+    note: 'Демонстрационный прогон на модели In.Plan (не фактический запуск).',
+    demo: true,
+  });
+  return [
+    mk('RUN-5066-A', 'W8', '2026-10-28T07:00:00Z', '2026-10-28T08:20:00Z', 4_800_000),
+    mk('RUN-5066-B', 'D5', '2026-10-29T07:00:00Z', '2026-10-29T08:34:00Z', 5_640_000),
   ];
-  if (portfolioId === 'p12000') {
-    return [
-      {
-        key: key('RUN-5066-A'),
-        scenarioId: SCENARIO.id,
-        status: 'no_data',
-        startedAt: null,
-        finishedAt: null,
-        durationMs: null,
-        ordersIn: null,
-        ordersOut: null,
-        requirementRows: null,
-        errorCount: null,
-        calendarCode: null,
-        portfolioId,
-        note: 'Фактический расчёт портфеля 12 000 заказов не подтверждён: данные отсутствуют.',
-        demo: false,
-      },
-    ];
-  }
-  return base;
 }
 
 function buildPerformance(portfolioId: string, meta: TestPortfolio, rows: number, lines: number): PerformanceMetric[] {
-  if (portfolioId === 'p12000') {
-    return [
-      {
-        portfolioId,
-        runId: 'RUN-5066-A',
-        scenarioId: SCENARIO.id,
-        status: 'no_data',
-        ordersIn: meta.orderCount,
-        ordersOut: 0,
-        requirementRows: 0,
-        durationMs: null,
-        errorCount: 0,
-        ordersPerSecond: null,
-        rowsPerSecond: null,
-        startedAt: null,
-        demo: false,
-        note: 'Измерения отсутствуют: расчёт In.Plan для 12 000 заказов не выполнялся.',
-      },
-    ];
-  }
-  const durations: Record<string, number[]> = { p120: [400_000, 420_000], p1200: [38_000, 41_000, 39_500] };
-  const d = durations[portfolioId] ?? [400_000];
-  return d.map((ms, i) => {
+  const durations = [4_800_000, 5_640_000];
+  return durations.map((ms, i) => {
     const runId = i === 0 ? 'RUN-5066-A' : `RUN-5066-${String.fromCharCode(66 + i - 1)}`;
     const sec = ms / 1000;
     return {
       portfolioId,
       runId,
       scenarioId: SCENARIO.id,
+      calendarCode: i === 0 ? 'W8' : 'D5',
       status: 'success' as const,
       ordersIn: meta.orderCount,
       ordersOut: lines,
@@ -235,7 +165,7 @@ function buildPerformance(portfolioId: string, meta: TestPortfolio, rows: number
 }
 
 function buildValidations(portfolioId: string, scale: number): CalculationValidation[] {
-  const mul = portfolioId === 'p120' ? 1 : portfolioId === 'p1200' ? 8 : 40;
+  const mul = 40;
   const raw: Omit<CalculationValidation, 'source'>[] = [
     { code: 'NO_SENDER', severity: 'error', message: 'Не найден отправитель для перемещения', count: 3 * mul, example: 'SKL-04 → CEH-06' },
     { code: 'NO_RECEIVER', severity: 'error', message: 'Не найден получатель потребности', count: 2 * mul, example: 'DT-ASM-54901-01-01-02' },
