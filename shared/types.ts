@@ -265,6 +265,7 @@ export interface PerformanceMetric {
   ordersPerSecond: number | null;
   rowsPerSecond: number | null;
   startedAt: string | null;
+  finishedAt?: string | null;
   calendarCode?: string | null;
   demo: boolean;
   note: string | null;
@@ -282,11 +283,26 @@ export interface DataLineage {
 // ── Агрегаты для экранов ────────────────────────────────────────────────────
 
 export interface OverviewKpi {
+  /** Целевой тестовый портфель (12 000 заказов). */
+  targetOrders: number;
+  /** Фактически загруженные в расчёт заказы. */
+  loadedOrders: number;
+  /** Заказанные автомобили (сумма количеств по позициям). */
+  vehiclesOrdered: number;
+  /** Сформированные индивидуальные плановые заказы. */
+  planOrders: number;
   ordersInPortfolio: number;
   ordersConfirmed: number;
-  planOrders: number;
+  /** Применённые сквозные спецификации. */
+  specCount: number;
+  /** Уникальные материалы в потребности. */
+  uniqueMaterials: number;
   requirementRows: number;
   maxBomDepth: number;
+  /** Задействованные подразделения. */
+  divisionsCount: number;
+  /** Доля строк с подтверждённой позаказной прослеживаемостью, %. */
+  traceabilityPct: number;
   issues: number;
   definitions: Record<string, string>;
 }
@@ -339,9 +355,24 @@ export interface OrderDetailPayload {
   demo: boolean;
 }
 
+/** Обратная прослеживаемость: какие автомобили и заказы зависят от материала. */
+export interface RequirementDependant {
+  planOrderId: string;
+  customerOrderId: string;
+  orderLineId: string;
+  materialCode: string;
+  quantity: number;
+  uom: string;
+  needDate: string;
+  receiverCode: string | null;
+}
+
 export interface RequirementTrace {
   requirement: ProductionRequirement;
   chain: { code: string; name: string; qty: number; offsetMin: number; role: string }[];
+  /** Ограниченная выборка зависимостей (демо). */
+  dependants: RequirementDependant[];
+  dependantsTruncated: boolean;
   explanation: {
     customerOrder: string;
     parentNode: string;
@@ -398,6 +429,48 @@ export interface ShiftExperiment {
   modelOnly: true;
 }
 
+/** Блок A. Паспорт расчёта. */
+export interface CalculationPassport {
+  scenarioId: number;
+  scenarioCode: string;
+  processProfile: string;
+  processProfileId: number;
+  portfolioId: string;
+  datasetId: string;
+  runId: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  planningPeriod: { from: string; to: string };
+  calendarCode: string | null;
+  status: RunStatus;
+  targetVolume: number;
+  processedVolume: number;
+  demo: boolean;
+}
+
+/** Блок C. Этап выполнения алгоритма. */
+export interface CalculationStage {
+  key: string;
+  label: string;
+  startMs: number;
+  endMs: number;
+  durationMs: number | null;
+  status: 'no_data' | 'success' | 'error';
+  note: string | null;
+}
+
+/** Блок D. Полнота расчёта. */
+export interface CalculationCompleteness {
+  ordersIn: number;
+  ordersInResult: number;
+  ordersWithFullNeeds: number;
+  ordersPartial: number;
+  ordersMissing: number;
+  rowsTotal: number;
+  rowsWithTrace: number;
+  note: string | null;
+}
+
 export interface PerformancePayload {
   portfolios: {
     id: string;
@@ -413,6 +486,9 @@ export interface PerformancePayload {
     criteria: string;
     evidence: string | null;
   }[];
+  passport: CalculationPassport | null;
+  stages: CalculationStage[];
+  completeness: CalculationCompleteness | null;
   source: DataSourceKind;
   demo: boolean;
 }
@@ -434,10 +510,20 @@ export interface Filters {
   materialCode: string | null;
   plantCode: string | null;
   warehouseCode: string | null;
+  /** Конфигурация изделия. */
+  configuration: string | null;
+  /** Плановый заказ (индивидуальный автомобиль). */
+  plannedOrderId: string | null;
+  /** Подразделение-отправитель. */
+  senderCode: string | null;
+  /** Подразделение-получатель. */
+  receiverCode: string | null;
   level: number | null;
   dateFrom: string | null;
   dateTo: string | null;
   status: string | null;
+  /** Статус качества данных. */
+  qualityStatus: string | null;
   calendar: CalendarCode;
   search: string;
 }

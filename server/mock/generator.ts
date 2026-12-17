@@ -14,13 +14,17 @@
 
 import type {
   BomExplosionNode,
+  CalculationCompleteness,
+  CalculationPassport,
   CalculationRun,
+  CalculationStage,
   CalculationValidation,
   CustomerOrder,
   DivisionBucket,
   FlowStage,
   Location,
   OrderLine,
+  OverviewKpi,
   PerformanceMetric,
   PlanningScenario,
   ProductionRequirement,
@@ -67,12 +71,13 @@ export const PORTFOLIOS: TestPortfolio[] = [
   },
 ];
 
+/** Подразделение-получатель по виду компонента (демо-справочник). */
 const DIVISION_MAP: Record<string, string> = {
-  assembly: 'KAMZ-S',
-  semifinished: 'KAMZ-M',
-  component: 'KAMZ-M',
-  raw: 'KAMZ-M',
-  phantom: 'KAMZ-S',
+  assembly: 'CEH-02',
+  semifinished: 'CEH-06',
+  component: 'CEH-12',
+  raw: 'CEH-05',
+  phantom: 'CEH-01',
 };
 
 interface OrderRecord {
@@ -88,14 +93,7 @@ export interface PortfolioData {
   divisions: DivisionBucket[];
   flow: FlowStage[];
   links: { from: string; to: string; value: number; label?: string }[];
-  kpi: {
-    ordersInPortfolio: number;
-    ordersConfirmed: number;
-    planOrders: number;
-    requirementRows: number;
-    maxBomDepth: number;
-    issues: number;
-  };
+  kpi: OverviewKpi;
   validations: CalculationValidation[];
   performance: PerformanceMetric[];
   maxDepth: number;
@@ -139,29 +137,114 @@ function buildRuns(portfolioId: string, meta: TestPortfolio, requirementRows: nu
   ];
 }
 
+interface RunSpec {
+  runId: string;
+  calendarCode: string;
+  startedAt: string;
+  durationMs: number;
+}
+
+/** Модельные (демонстрационные) запуски: фактические результаты In.Plan отсутствуют. */
+const RUN_SPECS: RunSpec[] = [
+  { runId: 'RUN-5066-A', calendarCode: 'W8', startedAt: '2026-10-28T07:00:00Z', durationMs: 4_800_000 },
+  { runId: 'RUN-5066-B', calendarCode: 'D5', startedAt: '2026-10-29T07:00:00Z', durationMs: 5_640_000 },
+];
+
+function isoPlusMs(start: string, ms: number): string {
+  return new Date(new Date(start).getTime() + ms).toISOString();
+}
+
 function buildPerformance(portfolioId: string, meta: TestPortfolio, rows: number, lines: number): PerformanceMetric[] {
-  const durations = [4_800_000, 5_640_000];
-  return durations.map((ms, i) => {
-    const runId = i === 0 ? 'RUN-5066-A' : `RUN-5066-${String.fromCharCode(66 + i - 1)}`;
-    const sec = ms / 1000;
+  return RUN_SPECS.map((spec) => {
+    const sec = spec.durationMs / 1000;
     return {
       portfolioId,
-      runId,
+      runId: spec.runId,
       scenarioId: SCENARIO.id,
-      calendarCode: i === 0 ? 'W8' : 'D5',
+      calendarCode: spec.calendarCode,
       status: 'success' as const,
       ordersIn: meta.orderCount,
       ordersOut: lines,
       requirementRows: rows,
-      durationMs: ms,
+      durationMs: spec.durationMs,
       errorCount: 0,
       ordersPerSecond: meta.orderCount / sec,
       rowsPerSecond: rows / sec,
-      startedAt: '2026-10-28T07:00:00Z',
+      startedAt: spec.startedAt,
+      finishedAt: isoPlusMs(spec.startedAt, spec.durationMs),
       demo: true,
       note: 'Модельная оценка времени (демо). Не является результатом прогона In.Plan.',
     };
   });
+}
+
+/** Блок A. Паспорт расчёта (по последнему запуску). */
+export function buildPassport(meta: TestPortfolio, rows: number, lines: number): CalculationPassport {
+  const run = RUN_SPECS[0];
+  return {
+    scenarioId: SCENARIO.id,
+    scenarioCode: SCENARIO.code,
+    processProfile: 'Order Based (ОСГ)',
+    processProfileId: 105,
+    portfolioId: meta.id,
+    datasetId: `DS-5066-${meta.id.toUpperCase()}`,
+    runId: run.runId,
+    startedAt: run.startedAt,
+    finishedAt: isoPlusMs(run.startedAt, run.durationMs),
+    planningPeriod: { from: HORIZON_START, to: HORIZON_END },
+    calendarCode: run.calendarCode,
+    status: 'success',
+    targetVolume: meta.orderCount,
+    processedVolume: lines,
+    demo: true,
+  };
+}
+
+/** Блок C. Временная диаграмма выполнения алгоритма. */
+export function buildStages(rows: number, lines: number): CalculationStage[] {
+  const total = RUN_SPECS[0].durationMs;
+  const start = new Date(RUN_SPECS[0].startedAt).getTime();
+  const plan: { key: string; label: string; share: number; note: string | null }[] = [
+    { key: 'prepare', label: 'Подготовка входных данных', share: 0.18, note: null },
+    { key: 'dataset', label: 'Сборка набора данных', share: 0.22, note: null },
+    { key: 'heuristic', label: 'Запуск эвристики', share: 0.34, note: null },
+    { key: 'results', label: 'Формирование результатов', share: 0.16, note: null },
+    { key: 'export', label: 'Выгрузка результатов', share: 0.08, note: null },
+    { key: 'rebooks', label: 'Пересчёт книг планирования', share: 0.02, note: 'Выполнялся ли этап — не подтверждено.' },
+  ];
+  let cursor = 0;
+  return plan.map((p) => {
+    const durationMs = Math.round(total * p.share);
+    const stage: CalculationStage = {
+      key: p.key,
+      label: p.label,
+      startMs: cursor,
+      endMs: cursor + durationMs,
+      durationMs,
+      status: 'success',
+      note: p.note,
+    };
+    cursor += durationMs;
+    return stage;
+  });
+}
+
+/** Блок D. Полнота расчёта. */
+export function buildCompleteness(meta: TestPortfolio, rows: number, lines: number, validations: CalculationValidation[]): CalculationCompleteness {
+  const broken = validations
+    .filter((v) => v.code === 'TRACE_BROKEN' || v.code === 'NO_ORIGIN')
+    .reduce((a, v) => a + v.count, 0);
+  const rowsWithTrace = Math.max(0, rows - broken);
+  return {
+    ordersIn: meta.orderCount,
+    ordersInResult: meta.orderCount,
+    ordersWithFullNeeds: meta.orderCount - Math.round(broken / 10),
+    ordersPartial: Math.round(broken / 10),
+    ordersMissing: 0,
+    rowsTotal: rows,
+    rowsWithTrace,
+    note: 'Демонстрационная модель: фактическое заполнение результирующих таблиц не подтверждено.',
+  };
 }
 
 function buildValidations(portfolioId: string, scale: number): CalculationValidation[] {
@@ -240,7 +323,25 @@ function generateOrders(portfolioId: string, meta: TestPortfolio, master: Master
 
 const SEED_X = 0x9e3779b9;
 
-function aggregate(records: OrderRecord[], master: MasterData): Omit<PortfolioData, 'meta' | 'orders' | 'runs' | 'performance' | 'validations'> {
+/** Определения показателей обзора (единый словарь для всех экранов). */
+export const KPI_DEFINITIONS: Record<string, string> = {
+  targetOrders: 'Целевой тестовый портфель: 12 000 заказов. Информационный показатель, не переключатель.',
+  loadedOrders: 'Фактически загруженные в расчёт заказы.',
+  vehiclesOrdered: 'Заказанные автомобили — сумма количеств по позициям клиентских заказов.',
+  planOrders: 'Сформированные индивидуальные плановые заказы (по одному на автомобиль).',
+  specCount: 'Применённые сквозные спецификации (составы изделий).',
+  uniqueMaterials: 'Уникальные материалы в позаказной потребности.',
+  ordersInPortfolio: 'Число клиентских заказов в выбранной версии плана.',
+  ordersConfirmed:
+    'Заказы, для которых сформирован план и все потребности прослеживаются до заказа. Наличие строки в реестре само по себе не подтверждает заказ.',
+  requirementRows: 'Строки потребности в компонентах после раскрытия многоуровневой спецификации.',
+  maxBomDepth: 'Максимальная глубина раскрытия BOM (уровней от готового изделия до сырья).',
+  divisionsCount: 'Задействованные подразделения (получатели потребности).',
+  traceabilityPct: 'Доля строк потребности с подтверждённой позаказной прослеживаемостью, %.',
+  issues: 'Обнаруженные проблемы и нарушения качества данных (см. вкладку «Производительность»).',
+};
+
+function aggregate(records: OrderRecord[], master: MasterData, meta: TestPortfolio): Omit<PortfolioData, 'meta' | 'orders' | 'runs' | 'performance' | 'validations'> {
   const byProduct = new Map<string, { rows: number; assemblies: number; subnodes: number; components: number }>();
   for (const p of master.products) {
     let assemblies = 0, subnodes = 0, components = 0;
@@ -254,13 +355,17 @@ function aggregate(records: OrderRecord[], master: MasterData): Omit<PortfolioDa
 
   const weeklyMap = new Map<number, WeeklyBucket>();
   const divMap = new Map<string, number>();
-  let requirementRows = 0, nodes = 0, components = 0, lines = 0, confirmed = 0;
+  const usedProducts = new Set<string>();
+  const usedMaterials = new Set<string>();
+  let requirementRows = 0, nodes = 0, components = 0, lines = 0, confirmed = 0, vehiclesOrdered = 0;
 
   for (const rec of records) {
     lines += rec.lines.length;
     const allConfirmed = rec.order.status === 'confirmed';
     if (allConfirmed) confirmed++;
     for (const line of rec.lines) {
+      vehiclesOrdered += line.quantity;
+      usedProducts.add(line.productCode);
       const agg = byProduct.get(line.productCode) ?? { rows: 0, assemblies: 0, subnodes: 0, components: 0 };
       requirementRows += agg.rows;
       nodes += agg.assemblies + agg.subnodes;
@@ -280,6 +385,7 @@ function aggregate(records: OrderRecord[], master: MasterData): Omit<PortfolioDa
       const prod = master.products.find((p) => p.productCode === line.productCode);
       if (prod) {
         for (const c of prod.components) {
+          usedMaterials.add(c.componentCode);
           const kind = c.componentCode.startsWith('ASM-')
             ? 'assembly'
             : c.componentCode.startsWith('UZ-')
@@ -329,12 +435,20 @@ function aggregate(records: OrderRecord[], master: MasterData): Omit<PortfolioDa
     flow,
     links,
     kpi: {
+      targetOrders: meta.orderCount,
+      loadedOrders: records.length,
+      vehiclesOrdered,
+      planOrders: lines,
       ordersInPortfolio: records.length,
       ordersConfirmed: confirmed,
-      planOrders: lines,
+      specCount: usedProducts.size,
+      uniqueMaterials: usedMaterials.size,
       requirementRows,
       maxBomDepth: 5,
+      divisionsCount: divMap.size,
+      traceabilityPct: 0,
       issues: 0,
+      definitions: KPI_DEFINITIONS,
     },
     maxDepth: 5,
   };
@@ -347,7 +461,7 @@ export function getPortfolio(portfolioId: string): PortfolioData | null {
   if (cached) return cached;
   const master = getMaster();
   const orders = generateOrders(portfolioId, meta, master);
-  const agg = aggregate(orders, master);
+  const agg = aggregate(orders, master, meta);
   const lines = orders.reduce((a, r) => a + r.lines.length, 0);
   const validations = buildValidations(portfolioId, 1);
   const data: PortfolioData = {
@@ -357,7 +471,17 @@ export function getPortfolio(portfolioId: string): PortfolioData | null {
     performance: buildPerformance(portfolioId, meta, agg.kpi.requirementRows, lines),
     validations,
     ...agg,
-    kpi: { ...agg.kpi, issues: validations.reduce((a, v) => a + v.count, 0) },
+    kpi: (() => {
+      const broken = validations
+        .filter((v) => v.code === 'TRACE_BROKEN' || v.code === 'NO_ORIGIN')
+        .reduce((a, v) => a + v.count, 0);
+      const rows = agg.kpi.requirementRows || 1;
+      return {
+        ...agg.kpi,
+        issues: validations.reduce((a, v) => a + v.count, 0),
+        traceabilityPct: Math.max(0, Math.min(100, (1 - broken / rows) * 100)),
+      };
+    })(),
   };
   portfolioCache.set(portfolioId, data);
   return data;
@@ -553,6 +677,69 @@ export function buildNetwork(
 export interface ScheduleResult {
   lanes: import('../../shared/types.js').ScheduleLane[];
   milestones: import('../../shared/types.js').SchedulePayload['milestones'];
+}
+
+/** Агрегированная календарная программа для режимов «материал / подразделение / портфель». */
+export function buildAggregatedSchedule(
+  mode: 'material' | 'division' | 'portfolio',
+  calendar: PlanningCalendar,
+  materialCode: string | null,
+  receiverCode: string | null,
+): ScheduleResult {
+  const portfolio = getPortfolio('p12000')!;
+  const windows = workingWindows(calendar, addDays(parseISO(HORIZON_START), -90), addDays(parseISO(HORIZON_END), 90));
+  const buckets = new Map<number, { week: number; min: Date; max: Date; count: number; orders: Set<string> }>();
+  const runKey = getRunKeyFor(portfolio.meta.id, 'RUN-5066-A');
+
+  for (const rec of portfolio.orders.slice(0, 80)) {
+    for (const line of rec.lines) {
+      const { requirements } = explodeOrderLine(rec.order, line, calendar, runKey);
+      for (const r of requirements) {
+        if (mode === 'material' && materialCode && r.materialCode !== materialCode) continue;
+        if (mode === 'division' && receiverCode && r.receiverCode !== receiverCode) continue;
+        const d = parseISO(r.needDate);
+        const wk = weekNumber(isoDate(d));
+        const bucket = buckets.get(wk) ?? { week: wk, min: d, max: d, count: 0, orders: new Set<string>() };
+        if (d < bucket.min) bucket.min = d;
+        if (d > bucket.max) bucket.max = d;
+        bucket.count += 1;
+        bucket.orders.add(r.planOrderId);
+        buckets.set(wk, bucket);
+      }
+    }
+  }
+
+  const lanes = [...buckets.values()]
+    .sort((a, b) => a.week - b.week)
+    .map((b) => {
+      const start = subWorkingMinutes(b.min, 1440, windows);
+      const end = new Date(b.max.getTime() + 24 * 3600 * 1000);
+      return {
+        id: `week-${b.week}`,
+        label:
+          mode === 'material'
+            ? `Неделя ${b.week}: потребность по материалу ${materialCode}`
+            : mode === 'division'
+              ? `Неделя ${b.week}: потребность подразделения ${receiverCode}`
+              : `Неделя ${b.week}: агрегированная программа портфеля`,
+        group: 'production',
+        start: start.toISOString(),
+        end: end.toISOString(),
+        kind: 'production' as const,
+        confirmed: true,
+      };
+    });
+
+  const milestones = [...buckets.values()]
+    .sort((a, b) => a.week - b.week)
+    .map((b) => ({
+      code: `week-${b.week}`,
+      label: `Неделя ${b.week}: ${b.count} строк, ${b.orders.size} плановых заказов`,
+      at: b.min.toISOString(),
+      kind: 'operation' as const,
+    }));
+
+  return { lanes, milestones };
 }
 
 export function buildSchedule(

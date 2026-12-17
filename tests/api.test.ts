@@ -46,14 +46,33 @@ describe('API v1 (mock-режим)', () => {
 
   it('overview: KPI согласованы, есть определения', async () => {
     const { body } = await get<{
-      kpi: { ordersInPortfolio: number; ordersConfirmed: number; requirementRows: number; issues: number; definitions: Record<string, string> };
+      kpi: {
+        targetOrders: number;
+        loadedOrders: number;
+        vehiclesOrdered: number;
+        planOrders: number;
+        specCount: number;
+        uniqueMaterials: number;
+        traceabilityPct: number;
+        ordersInPortfolio: number;
+        ordersConfirmed: number;
+        requirementRows: number;
+        issues: number;
+        definitions: Record<string, string>;
+      };
       flow: { key: string }[];
       demo: boolean;
     }>('/overview?portfolioId=p12000');
     expect(body.data.kpi.ordersInPortfolio).toBe(12000);
     expect(body.data.kpi.ordersConfirmed).toBeLessThanOrEqual(12000);
     expect(body.data.kpi.requirementRows).toBeGreaterThan(0);
-    expect(Object.keys(body.data.kpi.definitions).length).toBe(6);
+    expect(Object.keys(body.data.kpi.definitions).length).toBeGreaterThanOrEqual(10);
+    expect(body.data.kpi.targetOrders).toBe(12000);
+    expect(body.data.kpi.loadedOrders).toBe(12000);
+    expect(body.data.kpi.vehiclesOrdered).toBeGreaterThan(0);
+    expect(body.data.kpi.specCount).toBe(7);
+    expect(body.data.kpi.uniqueMaterials).toBeGreaterThan(0);
+    expect(body.data.kpi.traceabilityPct).toBeGreaterThan(99);
     expect(body.data.flow.map((f) => f.key)).toEqual(['orders', 'vehicles', 'nodes', 'components', 'requirements']);
     expect(body.data.demo).toBe(true);
   });
@@ -84,11 +103,44 @@ describe('API v1 (mock-режим)', () => {
   it('trace: объяснение потребности', async () => {
     const detail = await get<{ requirements: { materialCode: string }[] }>('/orders/KD-000001?portfolioId=p12000');
     const code = detail.body.data.requirements[0].materialCode;
-    const { body } = await get<{ explanation: { customerOrder: string; rateKnown: boolean }; chain: unknown[] }>(
-      `/orders/KD-000001/trace?portfolioId=p12000&materialCode=${encodeURIComponent(code)}`,
-    );
+    const { body } = await get<{
+      explanation: { customerOrder: string; rateKnown: boolean };
+      chain: unknown[];
+      dependants: { planOrderId: string; customerOrderId: string; materialCode: string }[];
+      dependantsTruncated: boolean;
+    }>(`/orders/KD-000001/trace?portfolioId=p12000&materialCode=${encodeURIComponent(code)}`);
     expect(body.data.explanation.customerOrder).toBe('KD-000001');
     expect(body.data.chain.length).toBeGreaterThan(1);
+    // Обратная прослеживаемость: зависимости показываются и снабжены идентификаторами.
+    expect(Array.isArray(body.data.dependants)).toBe(true);
+    expect(body.data.dependants.length).toBeGreaterThan(0);
+    expect(body.data.dependants[0].planOrderId).toBeTruthy();
+    expect(body.data.dependants[0].customerOrderId).toBeTruthy();
+    expect(typeof body.data.dependantsTruncated).toBe('boolean');
+  });
+
+  it('schedule: четыре режима календарного планирования', async () => {
+    const order = await get<{ lanes: unknown[]; milestones: unknown[] }>('/schedule?portfolioId=p12000&orderId=KD-000001');
+    expect(order.body.data.lanes.length).toBeGreaterThan(0);
+    expect(order.body.data.milestones.length).toBeGreaterThan(0);
+    const portfolio = await get<{ lanes: unknown[]; milestones: { label: string }[] }>(
+      '/schedule?portfolioId=p12000&mode=portfolio',
+    );
+    expect(portfolio.body.data.lanes.length).toBeGreaterThan(0);
+    expect(portfolio.body.data.milestones[0].label).toContain('плановых заказов');
+    const division = await get<{ lanes: unknown[] }>('/schedule?portfolioId=p12000&mode=division&receiverCode=CEH-02');
+    expect(division.body.data.lanes.length).toBeGreaterThan(0);
+  });
+
+  it('exports/requirements: обязательный формат КАМАЗ (11 полей)', async () => {
+    const res = await fetch(`${base}/exports/requirements?portfolioId=p12000&limit=3`);
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    const lines = text.trim().split('\r\n');
+    expect(lines.length).toBe(4);
+    expect(lines[0].split(';').length).toBe(11);
+    expect(lines[0]).toContain('Плановый заказ');
+    expect(lines[0]).toContain('Отправитель');
   });
 
   it('network: три режима, узлы и связи', async () => {
@@ -122,6 +174,9 @@ describe('API v1 (mock-режим)', () => {
     const { body } = await get<{
       portfolios: { id: string; status: string; runs: { durationMs: number | null; demo: boolean }[] }[];
       hypothesis: { key: string; status: string }[];
+      passport: { scenarioId: number; datasetId: string; runId: string; processProfileId: number; targetVolume: number } | null;
+      stages: { key: string; durationMs: number | null }[];
+      completeness: { ordersIn: number; ordersInResult: number } | null;
     }>('/performance');
     expect(body.data.portfolios.length).toBe(1);
     const p = body.data.portfolios[0];
@@ -130,6 +185,11 @@ describe('API v1 (mock-режим)', () => {
     expect(p.runs.every((r) => r.demo)).toBe(true);
     expect(body.data.hypothesis.length).toBe(3);
     expect(body.data.hypothesis.some((h) => h.status === 'not_checked')).toBe(true);
+    expect(body.data.passport?.scenarioId).toBe(5066);
+    expect(body.data.passport?.processProfileId).toBe(105);
+    expect(body.data.passport?.targetVolume).toBe(12000);
+    expect(body.data.stages.length).toBeGreaterThan(0);
+    expect(body.data.completeness?.ordersIn).toBe(12000);
   });
 
   it('data-quality: проверки и происхождение полей', async () => {

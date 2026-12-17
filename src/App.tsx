@@ -40,6 +40,12 @@ function Shell() {
         scenarios={scenarios.data ?? []}
         runs={runs.data ?? []}
         connection={conn}
+        portfolio={portfolios.data?.[0] ?? null}
+        calculationStatus={
+          runs.data?.find((r) => r.key?.runId === filters.runKey?.runId)?.status ??
+          runs.data?.find((r) => r.key)?.status ??
+          null
+        }
       />
       <FilterBar locations={locations.data ?? []} portfolios={portfolios.data ?? []} />
       <nav className="tabs" role="tablist">

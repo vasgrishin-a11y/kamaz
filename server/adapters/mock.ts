@@ -19,16 +19,21 @@ import type {
   PlanningCalendar,
   PlanningScenario,
   ProductionRequirement,
+  RequirementDependant,
   RequirementTrace,
   SchedulePayload,
   ShiftExperiment,
   TestPortfolio,
 } from '../../shared/types.js';
-import type { DataAdapter, OrderQuery, PagedOrders } from './types.js';
+import type { DataAdapter, OrderQuery, PagedOrders, ScheduleModeOptions } from './types.js';
 import {
   PORTFOLIOS,
   SCENARIO,
+  buildCompleteness,
+  buildAggregatedSchedule,
   buildNetwork,
+  buildPassport,
+  buildStages,
   buildSchedule,
   explodeOrderLine,
   getPortfolio,
@@ -37,6 +42,7 @@ import {
   shiftReleaseExperiment,
 } from '../mock/generator.js';
 import { getMaster } from '../mock/master.js';
+import { hash32 } from '../mock/prng.js';
 
 const EMPTY_FILTERS: Filters = {
   scenarioId: 5066,
@@ -48,10 +54,15 @@ const EMPTY_FILTERS: Filters = {
   materialCode: null,
   plantCode: null,
   warehouseCode: null,
+  configuration: null,
+  plannedOrderId: null,
+  senderCode: null,
+  receiverCode: null,
   level: null,
   dateFrom: null,
   dateTo: null,
   status: null,
+  qualityStatus: null,
   calendar: 'W8',
   search: '',
 };
@@ -92,23 +103,7 @@ export class MockDataAdapter implements DataAdapter {
     const portfolio = this.resolvePortfolio(filters);
     const orders = this.filterOrders(portfolio.orders.map((r) => r.order), filters).slice(0, 200);
     return {
-      kpi: {
-        ordersInPortfolio: portfolio.kpi.ordersInPortfolio,
-        ordersConfirmed: portfolio.kpi.ordersConfirmed,
-        planOrders: portfolio.kpi.planOrders,
-        requirementRows: portfolio.kpi.requirementRows,
-        maxBomDepth: portfolio.kpi.maxBomDepth,
-        issues: portfolio.kpi.issues,
-        definitions: {
-          ordersInPortfolio: 'Число клиентских заказов в выбранном тестовом портфеле.',
-          ordersConfirmed:
-            'Заказы, для которых сформирован план и все потребности прослеживаются до заказа. Наличие строки в реестре само по себе не подтверждает заказ.',
-          planOrders: 'Сформированные плановые производственные заказы (по позициям клиентских заказов).',
-          requirementRows: 'Строки потребности в компонентах после раскрытия многоуровневой спецификации.',
-          maxBomDepth: 'Максимальная глубина раскрытия BOM (уровней от готового изделия до сырья).',
-          issues: 'Обнаруженные проблемы и нарушения качества данных (см. вкладку «Производительность»).',
-        },
-      },
+      kpi: portfolio.kpi,
       flow: portfolio.flow,
       links: portfolio.links,
       weekly: portfolio.weekly,
@@ -178,9 +173,35 @@ export class MockDataAdapter implements DataAdapter {
     const comp = getMaster().products
       .find((p) => p.productCode === line.productCode)
       ?.components.find((c) => c.componentCode === node.code);
+
+    // Обратная прослеживаемость: ограниченная выборка зависимостей по выборке заказов.
+    const dependants: RequirementDependant[] = [];
+    const DEP_LIMIT = 50;
+    outer: for (const sample of portfolio.orders.slice(0, 60)) {
+      for (const sampleLine of sample.lines) {
+        const exploded = explodeOrderLine(sample.order, sampleLine, calendar, runKey);
+        for (const r of exploded.requirements) {
+          if (r.materialCode !== materialCode) continue;
+          dependants.push({
+            planOrderId: r.planOrderId,
+            customerOrderId: r.customerOrderId,
+            orderLineId: r.orderLineId,
+            materialCode: r.materialCode,
+            quantity: r.quantity,
+            uom: r.uom,
+            needDate: r.needDate,
+            receiverCode: r.receiverCode,
+          });
+          if (dependants.length >= DEP_LIMIT) break outer;
+        }
+      }
+    }
+
     return {
       requirement: req,
       chain,
+      dependants,
+      dependantsTruncated: dependants.length >= DEP_LIMIT,
       explanation: {
         customerOrder: rec.order.id,
         parentNode: parent?.name ?? '—',
@@ -233,12 +254,27 @@ export class MockDataAdapter implements DataAdapter {
     };
   }
 
-  async getSchedule(orderId: string, lineId: string | null, calendarCode: string): Promise<SchedulePayload> {
+  async getSchedule(
+    orderId: string,
+    lineId: string | null,
+    calendarCode: string,
+    opts?: ScheduleModeOptions,
+  ): Promise<SchedulePayload> {
     const master = getMaster();
     const portfolio = this.resolvePortfolio({ ...EMPTY_FILTERS, portfolioId: null });
+    const calendar = master.calendars.find((c) => c.code === calendarCode) ?? master.calendars[0];
+    const mode = opts?.mode ?? 'order';
+    if (mode !== 'order') {
+      const { lanes, milestones } = buildAggregatedSchedule(
+        mode,
+        calendar,
+        opts?.materialCode ?? null,
+        opts?.receiverCode ?? null,
+      );
+      return { lanes, milestones, calendar, source: 'mock', demo: true };
+    }
     const rec = portfolio.orders.find((r) => r.order.id === orderId) ?? portfolio.orders[0];
     const line = rec.lines.find((l) => l.id === lineId || l.lineId === lineId) ?? rec.lines[0];
-    const calendar = master.calendars.find((c) => c.code === calendarCode) ?? master.calendars[0];
     const { lanes, milestones } = buildSchedule(rec.order, line, calendar);
     return { lanes, milestones, calendar, source: 'mock', demo: true };
   }
@@ -263,8 +299,13 @@ export class MockDataAdapter implements DataAdapter {
         status: data.performance.some((r) => r.status === 'no_data') ? ('no_data' as const) : ('success' as const),
       };
     });
+    const first = getPortfolio(PORTFOLIOS[0].id)!;
+    const lines = first.orders.reduce((a, r) => a + r.lines.length, 0);
     return {
       portfolios,
+      passport: buildPassport(PORTFOLIOS[0], first.kpi.requirementRows, lines),
+      stages: buildStages(first.kpi.requirementRows, lines),
+      completeness: buildCompleteness(PORTFOLIOS[0], first.kpi.requirementRows, lines, first.validations),
       hypothesis: [
         {
           key: 'end_to_end',
@@ -325,9 +366,12 @@ export class MockDataAdapter implements DataAdapter {
     const s = filters.search.trim().toLowerCase();
     return orders.filter((o) => {
       if (filters.portfolioId && o.portfolioId !== filters.portfolioId) return false;
+      if (filters.orderId && o.orderId !== filters.orderId) return false;
       if (filters.plantCode && o.plantCode !== filters.plantCode) return false;
       if (filters.status && o.status !== filters.status) return false;
       if (filters.productCode && o.productCode !== filters.productCode) return false;
+      // В демо-модели конфигурация совпадает с вариантом изделия.
+      if (filters.configuration && o.productCode !== filters.configuration) return false;
       if (filters.dateFrom && o.releaseDate < filters.dateFrom) return false;
       if (filters.dateTo && o.releaseDate > filters.dateTo) return false;
       if (s) {
@@ -351,14 +395,32 @@ export class MockDataAdapter implements DataAdapter {
 
   private filterRequirements(rows: ProductionRequirement[], filters: Filters): ProductionRequirement[] {
     return rows.filter((r) => {
+      if (filters.orderId && r.customerOrderId !== filters.orderId) return false;
+      if (filters.orderLineId && r.orderLineId !== filters.orderLineId) return false;
+      if (filters.plannedOrderId && r.planOrderId !== filters.plannedOrderId) return false;
       if (filters.plantCode && r.plantCode !== filters.plantCode) return false;
+      if (filters.warehouseCode && r.warehouseCode !== filters.warehouseCode) return false;
       if (filters.materialCode && r.materialCode !== filters.materialCode) return false;
+      if (filters.senderCode && r.senderCode !== filters.senderCode) return false;
+      if (filters.receiverCode && r.receiverCode !== filters.receiverCode) return false;
       if (filters.dateFrom && r.needDate < filters.dateFrom) return false;
       if (filters.dateTo && r.needDate > filters.dateTo) return false;
       if (filters.level != null && r.level !== filters.level) return false;
+      if (filters.qualityStatus && qualityFlag(r.id) !== filters.qualityStatus) return false;
       return true;
     });
   }
+}
+
+/**
+ * Детерминированный признак качества строки потребности для демо-фильтра.
+ * Реальная классификация должна строиться на проверках In.Plan (docs/source-mapping.md).
+ */
+function qualityFlag(id: string): 'ok' | 'warning' | 'error' {
+  const h = hash32(id) % 100;
+  if (h < 1) return 'error';
+  if (h < 6) return 'warning';
+  return 'ok';
 }
 
 export function portfolioName(id: string): string {

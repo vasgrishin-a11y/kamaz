@@ -40,6 +40,9 @@ datasetId : runId : orderLineId : bomPath(‘>’)
 | `PlanningCalendar` | `code` (W8/D5/TAT) | days[], dayStartMinute | calendar, time_profile |
 | `CalculationValidation` | `code` | severity, message, count | проверки |
 | `PerformanceMetric` | portfolioId + runId | durationMs, ordersPerSecond, rowsPerSecond | журнал запусков |
+| `CalculationPassport` | scenarioId + datasetId + runId | профиль процесса, период, календарь, целевой/фактический объём | журнал запусков |
+| `CalculationStage` | runId + key | startMs, endMs, durationMs, status | журнал процессов |
+| `CalculationCompleteness` | runId | ordersIn/Result/Full/Partial/Missing, rowsWithTrace | проверки |
 | `DataLineage` | field | table, column, note | маппинг |
 
 ## Составной ключ запуска

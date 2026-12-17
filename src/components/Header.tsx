@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import type { CalculationRun, PlanningScenario } from '../../shared/types.js';
 import { useApp } from '../state/store.jsx';
 import { setSource } from '../api/client.js';
-import { fmtDateTime } from '../utils/format.js';
+import { fmtDateTime, nf } from '../utils/format.js';
 
 export interface ConnectionInfo {
   source: string;
@@ -17,6 +17,9 @@ interface Props {
   scenarios: PlanningScenario[];
   runs: CalculationRun[];
   connection: ConnectionInfo | null;
+  /** Целевой тестовый портфель (12 000 заказов). Информационный показатель, не переключатель. */
+  portfolio: { id: string; name: string; orderCount: number } | null;
+  calculationStatus: string | null;
 }
 
 const SOURCE_OPTIONS = [
@@ -26,13 +29,13 @@ const SOURCE_OPTIONS = [
   { value: 'auto', label: 'Автоматически (сначала БД)' },
 ];
 
-export function Header({ scenarios, runs, connection }: Props) {
+export function Header({ scenarios, runs, connection, portfolio, calculationStatus }: Props) {
   const { filters, setFilters, theme, toggleTheme, demoMode, setDemoMode, source, setSource: setAppSource, lastUpdate, refresh } = useApp();
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const scenario = scenarios.find((s) => s.id === filters.scenarioId) ?? scenarios[0];
-  const scenarioRuns = runs.filter((r) => r.scenarioId === filters.scenarioId);
-  const activeRun = filters.runKey ? scenarioRuns.find((r) => r.key.runId === filters.runKey?.runId) : undefined;
+  const scenarioRuns = runs.filter((r) => r.key && r.scenarioId === filters.scenarioId);
+  const activeRun = filters.runKey ? scenarioRuns.find((r) => r.key?.runId === filters.runKey?.runId) : undefined;
 
   const onChangeSource = (v: string) => {
     setSource(v);
@@ -93,15 +96,22 @@ export function Header({ scenarios, runs, connection }: Props) {
         >
           <option value="">Все запуски</option>
           {scenarioRuns.map((r) => (
-            <option key={r.key.runId} value={r.key.runId}>
+            <option key={r.key!.runId} value={r.key!.runId}>
               {r.key.runId} · {r.status === 'no_data' ? 'нет данных' : r.calendarCode ?? '—'}
             </option>
           ))}
         </select>
 
+        <div className="top-meta hide-m" title="Целевой тестовый портфель — информационный показатель, не переключатель">
+          <span className="chip accent">Целевой тестовый портфель — {nf(portfolio?.orderCount ?? 0)} заказов</span>
+        </div>
         <div className="top-meta hide-m" title="Статус подключения">
           <span className={`status-dot ${connection?.available ? '' : 'warn'}`} />
           {connection?.demo ? 'Демонстрационные данные' : connection?.available ? 'БД подключена' : 'Нет подключения'}
+        </div>
+        <div className="top-meta hide-m" title="Статус расчёта по выбранному запуску">
+          <span className={`status-dot ${calculationStatus === 'success' ? '' : calculationStatus === 'no_data' ? 'warn' : 'warn'}`} />
+          {calculationStatus === 'success' ? 'Расчёт завершён' : calculationStatus === 'no_data' ? 'Расчёт не выполнялся' : 'Нет данных о расчёте'}
         </div>
         <div className="top-meta hide-m" title="Время последнего обновления">
           Обновлено {fmtDateTime(lastUpdate.toISOString())}

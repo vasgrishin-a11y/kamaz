@@ -11,6 +11,7 @@ export function ScheduleTab() {
   const [orderId, setOrderId] = useState<string | null>(selection.orderId);
   const [lineId, setLineId] = useState<string | null>(selection.lineId);
   const [newDate, setNewDate] = useState('');
+  const [mode, setMode] = useState<'order' | 'material' | 'division' | 'portfolio'>('order');
 
   const orders = useApi(
     () => api.orders({ ...filters, search: orderSearch }, 1, 60, 'releaseDate', 'asc'),
@@ -20,9 +21,16 @@ export function ScheduleTab() {
   const effectiveOrderId = orderId ?? selection.orderId ?? orders.data?.orders[0]?.id ?? null;
 
   const schedule = useAsync(async () => {
-    if (!effectiveOrderId) return null;
-    return (await api.schedule(effectiveOrderId, lineId, filters.calendar, filters)).data;
-  }, [effectiveOrderId, lineId, filters.calendar, filters, refreshToken]);
+    if (mode !== 'order' && !effectiveOrderId) return null;
+    if (mode === 'order' && !effectiveOrderId) return null;
+    return (
+      await api.schedule(effectiveOrderId ?? '', lineId, filters.calendar, filters, {
+        mode,
+        materialCode: filters.materialCode,
+        receiverCode: filters.receiverCode,
+      })
+    ).data;
+  }, [effectiveOrderId, lineId, mode, filters.calendar, filters, refreshToken]);
 
   const shift = useAsync(async () => {
     if (!effectiveOrderId || !newDate) return null;
@@ -45,6 +53,44 @@ export function ScheduleTab() {
         расчёта 5066 показывается как есть, вместе с тем календарём, который использовался при расчёте.
       </Banner>
 
+      <Card
+        title="Режим календарного планирования"
+        sub="Один и тот же набор данных: меняется только уровень агрегации"
+      >
+        <div className="tabs-ghost" style={{ flexWrap: 'wrap' }}>
+          {(
+            [
+              { key: 'order', label: 'Календарь выбранного заказа' },
+              { key: 'material', label: 'Потребности выбранного материала' },
+              { key: 'division', label: 'Потребности выбранного подразделения' },
+              { key: 'portfolio', label: 'Агрегированная программа портфеля' },
+            ] as const
+          ).map((m) => (
+            <button key={m.key} className={`btn ${mode === m.key ? 'on' : ''}`} onClick={() => setMode(m.key)}>
+              {m.label}
+            </button>
+          ))}
+        </div>
+        {mode === 'material' && (
+          <div className="small" style={{ marginTop: 8, color: 'var(--warn)' }}>
+            Материал берётся из фильтра «Материал» ({filters.materialCode ?? 'не задан'}). Задайте его в панели
+            фильтров выше — режим агрегирует потребности по этому материалу.
+          </div>
+        )}
+        {mode === 'division' && (
+          <div className="small" style={{ marginTop: 8, color: 'var(--warn)' }}>
+            Подразделение берётся из фильтра «Получатель» ({filters.receiverCode ?? 'не задан'}). Задайте его в
+            панели фильтров выше — код подразделения XXYYY.
+          </div>
+        )}
+        {mode === 'portfolio' && (
+          <div className="small muted" style={{ marginTop: 8 }}>
+            Агрегированная программа по выборке заказов портфеля 12 000; полный пересчёт по всем заказам
+            выполняется на стороне In.Plan, здесь показан демонстрационный срез.
+          </div>
+        )}
+      </Card>
+
       <Card title="Заказ и календарь">
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <input
@@ -56,6 +102,7 @@ export function ScheduleTab() {
           />
           <select
             value={effectiveOrderId ?? ''}
+            disabled={mode !== 'order'}
             onChange={(e) => {
               setOrderId(e.target.value);
               setLineId(null);
@@ -72,6 +119,7 @@ export function ScheduleTab() {
           <input
             type="text"
             value={lineId ?? '1'}
+            disabled={mode !== 'order'}
             onChange={(e) => setLineId(e.target.value)}
             style={{ width: 60, height: 32, borderRadius: 8, border: '1px solid var(--line-2)', padding: '0 8px' }}
           />
@@ -102,6 +150,7 @@ export function ScheduleTab() {
       {data && (
         <Card
           title={`Временная диаграмма · календарь ${data.calendar.code}`}
+          
           sub={data.calendar.name}
           actions={
             <div className="legend">
@@ -128,7 +177,11 @@ export function ScheduleTab() {
         </Card>
       )}
 
-      <Card title="Эксперимент: сдвинуть срок выпуска автомобиля" sub="Модельный пересчёт, изолирован от In.Plan и не записывается в БД">
+      <Card
+        title="Эксперимент: сдвинуть срок выпуска автомобиля"
+        sub="Модельный пересчёт, изолирован от In.Plan и не записывается в БД"
+        style={{ display: mode === 'order' ? undefined : 'none' }}
+      >
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <span className="small">Новая дата выпуска:</span>
           <input

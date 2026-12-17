@@ -96,10 +96,15 @@ function filterParams(f: Filters): Record<string, unknown> {
     materialCode: f.materialCode,
     plantCode: f.plantCode,
     warehouseCode: f.warehouseCode,
+    configuration: f.configuration,
+    plannedOrderId: f.plannedOrderId,
+    senderCode: f.senderCode,
+    receiverCode: f.receiverCode,
     level: f.level,
     dateFrom: f.dateFrom,
     dateTo: f.dateTo,
     status: f.status,
+    qualityStatus: f.qualityStatus,
     calendar: f.calendar,
     search: f.search,
     runId: f.runKey?.runId,
@@ -141,11 +146,24 @@ export const api = {
     request<NetworkPayload>(`/network${qs({ ...filterParams(f), mode })}`),
   requirements: (f: Filters, limit: number) =>
     request<RequirementsPage>(`/requirements${qs({ ...filterParams(f), limit })}`),
-  schedule: (orderId: string, lineId: string | null, calendar: string, f: Filters) =>
-    request<SchedulePayload>(`/schedule${qs({ ...filterParams(f), orderId, lineId, calendar })}`),
+  schedule: (
+    orderId: string,
+    lineId: string | null,
+    calendar: string,
+    f: Filters,
+    opts?: { mode?: 'order' | 'material' | 'division' | 'portfolio'; materialCode?: string | null; receiverCode?: string | null },
+  ) =>
+    request<SchedulePayload>(
+      `/schedule${qs({ ...filterParams(f), orderId, lineId, calendar, mode: opts?.mode ?? 'order', materialCode: opts?.materialCode, receiverCode: opts?.receiverCode })}`,
+    ),
   shiftRelease: (orderId: string, lineId: string | null, newDate: string, calendar: string, f: Filters) =>
     request<ShiftExperiment>(`/schedule/shift${qs({ ...filterParams(f), orderId, lineId, calendar, newDate })}`),
 
   performance: () => request<PerformancePayload>('/performance'),
   dataQuality: (f: Filters) => request<DataQualityPayload>(`/data-quality${qs(filterParams(f))}`),
+  validation: (f: Filters) => request<DataQualityPayload>(`/validation${qs(filterParams(f))}`),
+
+  /** Обязательный формат экспорта КАМАЗ (11 полей), серверный CSV. */
+  exportRequirementsUrl: (f: Filters, limit = 20000) =>
+    `${BASE}/exports/requirements${qs({ ...filterParams(f), limit })}`,
 };

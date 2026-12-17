@@ -35,10 +35,15 @@ function parseFilters(q: Request['query']): Filters {
     materialCode: s(q.materialCode),
     plantCode: s(q.plantCode),
     warehouseCode: s(q.warehouseCode),
+    configuration: s(q.configuration),
+    plannedOrderId: s(q.plannedOrderId),
+    senderCode: s(q.senderCode),
+    receiverCode: s(q.receiverCode),
     level: num(q.level),
     dateFrom: s(q.dateFrom),
     dateTo: s(q.dateTo),
     status: s(q.status),
+    qualityStatus: s(q.qualityStatus),
     calendar: ['W8', 'D5', 'TAT'].includes(calendar) ? calendar : 'W8',
     search: s(q.search) ?? '',
   };
@@ -147,8 +152,13 @@ export function buildRouter(): Router {
   }));
   router.get('/schedule', timed(async (req, ctx) => {
     const orderId = String(req.query.orderId || '');
-    if (!orderId) throw new AdapterQueryError(ctx.source, 'orderId обязателен');
-    return ctx.adapter.getSchedule(orderId, (req.query.lineId as string) || null, String(req.query.calendar || 'W8'));
+    const mode = (String(req.query.mode || 'order') as 'order' | 'material' | 'division' | 'portfolio');
+    if (mode === 'order' && !orderId) throw new AdapterQueryError(ctx.source, 'orderId обязателен');
+    return ctx.adapter.getSchedule(orderId, (req.query.lineId as string) || null, String(req.query.calendar || 'W8'), {
+      mode,
+      materialCode: (req.query.materialCode as string) || null,
+      receiverCode: (req.query.receiverCode as string) || null,
+    });
   }));
   router.get('/schedule/shift', timed(async (req, ctx) => {
     const orderId = String(req.query.orderId || '');
@@ -159,6 +169,57 @@ export function buildRouter(): Router {
 
   router.get('/performance', timed(async (_req, ctx) => ctx.adapter.getPerformance()));
   router.get('/data-quality', timed(async (req, ctx) => ctx.adapter.getDataQuality(parseFilters(req.query))));
+  // Псевдоним по терминологии ТЗ: результаты проверок качества расчёта.
+  router.get('/validation', timed(async (req, ctx) => ctx.adapter.getDataQuality(parseFilters(req.query))));
+
+  // Обязательный формат экспорта КАМАЗ: 11 полей, серверный CSV (без ограничения браузера).
+  router.get('/exports/requirements', async (req, res, next) => {
+    try {
+      const ctx = await ctxFor(req);
+      const limit = Math.min(200000, Math.max(1, Number(req.query.limit) || 20000));
+      const page = await ctx.adapter.getRequirements(parseFilters(req.query), limit);
+      const header = [
+        'Плановый заказ',
+        'Сбытовой заказ',
+        'Материал',
+        'Завод',
+        'Склад',
+        'Потребность',
+        'ЕИ',
+        'Дата',
+        'Время',
+        'Получатель',
+        'Отправитель',
+      ];
+      const esc = (v: unknown) => {
+        const str = v == null ? '' : String(v);
+        return /[";,\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+      };
+      const lines = page.rows.map((r) =>
+        [
+          r.planOrderId,
+          r.customerOrderId,
+          r.materialCode,
+          r.plantCode,
+          r.warehouseCode,
+          r.quantity,
+          r.uom,
+          r.needDate,
+          r.needTime,
+          r.receiverCode,
+          r.senderCode,
+        ]
+          .map(esc)
+          .join(';'),
+      );
+      const csv = '﻿' + [header.join(';'), ...lines].join('\r\n');
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="kamaz_requirements_5066.csv"');
+      res.send(csv);
+    } catch (e) {
+      next(e);
+    }
+  });
 
   return router;
 }

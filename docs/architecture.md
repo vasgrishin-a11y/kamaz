@@ -46,7 +46,8 @@ Five dashboard tabs  (src/tabs/*)
 Эндпоинты: `health`, `connections/status`, `scenarios`, `scenarios/:id/runs`, `portfolios`,
 `calendars`, `locations`, `overview`, `orders`, `orders/:id`, `orders/:id/bom`,
 `orders/:id/requirements`, `orders/:id/trace`, `network`, `requirements`, `schedule`,
-`schedule/shift`, `performance`, `data-quality`.
+`schedule/shift`, `performance`, `data-quality`, `validation` (псевдоним проверок качества),
+`exports/requirements` (CSV в обязательном формате КАМАЗ, 11 полей).
 
 Поддержаны: пагинация, фильтрация, сортировка, ограничение размера ответа, отмена устаревших запросов
 на клиенте (`AbortController`), health-check, явные ошибки адаптеров.

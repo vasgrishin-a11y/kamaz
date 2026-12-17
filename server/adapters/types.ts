@@ -38,6 +38,14 @@ export interface PagedOrders {
   pageSize: number;
 }
 
+export type ScheduleMode = 'order' | 'material' | 'division' | 'portfolio';
+
+export interface ScheduleModeOptions {
+  mode?: ScheduleMode;
+  materialCode?: string | null;
+  receiverCode?: string | null;
+}
+
 export interface DataAdapter {
   readonly kind: DataSourceKind;
   health(): Promise<{ ok: boolean; message: string }>;
@@ -57,7 +65,12 @@ export interface DataAdapter {
 
   getNetwork(filters: Filters, mode: 'org' | 'tech' | 'order'): Promise<NetworkPayload>;
   getRequirements(filters: Filters, limit: number): Promise<{ rows: ProductionRequirement[]; total: number; truncated: boolean }>;
-  getSchedule(orderId: string, lineId: string | null, calendar: string): Promise<SchedulePayload>;
+  getSchedule(
+    orderId: string,
+    lineId: string | null,
+    calendar: string,
+    opts?: ScheduleModeOptions,
+  ): Promise<SchedulePayload>;
   shiftRelease(orderId: string, lineId: string | null, newDate: string, calendar: string): Promise<ShiftExperiment>;
 
   getPerformance(): Promise<PerformancePayload>;

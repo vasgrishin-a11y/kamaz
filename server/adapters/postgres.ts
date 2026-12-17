@@ -284,6 +284,9 @@ export class PostgresDataAdapter implements DataAdapter {
     return {
       portfolios: [],
       hypothesis: [],
+      passport: null,
+      stages: [],
+      completeness: null,
       source: 'postgres',
       demo: false,
       ...({ runs } as object),

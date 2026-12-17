@@ -61,12 +61,36 @@ export function OrdersTab() {
     return requirements.filter((r) => `${r.materialCode} ${r.materialName}`.toLowerCase().includes(s));
   }, [requirements, bomSearch]);
 
+  // Обязательный выходной формат КАМАЗ: 11 полей, без внутренних служебных колонок.
+  const KAMAZ_EXPORT_COLUMNS = [
+    'Плановый заказ',
+    'Сбытовой заказ',
+    'Материал',
+    'Завод',
+    'Склад',
+    'Потребность',
+    'ЕИ',
+    'Дата',
+    'Время',
+    'Получатель',
+    'Отправитель',
+  ];
+
   const exportCsv = () => {
     const rows = requirements.map((r) => [
-      r.planOrderId, r.customerOrderId, r.orderLineId, `${r.materialCode} — ${r.materialName}`, r.plantCode,
-      r.warehouseCode ?? '', nf(r.quantity, 3), r.uom, r.needDate, r.needTime, r.receiverCode ?? '', r.senderCode ?? '', r.level,
+      r.planOrderId,
+      r.customerOrderId,
+      `${r.materialCode} — ${r.materialName}`,
+      r.plantCode,
+      r.warehouseCode ?? '',
+      nf(r.quantity, 3),
+      r.uom,
+      r.needDate,
+      r.needTime,
+      r.receiverCode ?? '',
+      r.senderCode ?? '',
     ]);
-    downloadBlob(`trebovaniya-${effectiveOrderId}.csv`, new Blob([toCsv(REQ_COLUMNS, rows)], { type: 'text/csv;charset=utf-8' }));
+    downloadBlob(`trebovaniya-${effectiveOrderId}.csv`, new Blob([toCsv(KAMAZ_EXPORT_COLUMNS, rows)], { type: 'text/csv;charset=utf-8' }));
   };
 
   const ROW_H = 30;
@@ -121,7 +145,7 @@ export function OrdersTab() {
           </select>
           <span style={{ flex: 1 }} />
           <button className="btn sm" onClick={exportCsv} disabled={!requirements.length}>
-            ⬇ Экспорт CSV
+            ⬇ Экспорт CSV (формат КАМАЗ)
           </button>
         </div>
       </Card>
@@ -377,6 +401,45 @@ export function OrdersTab() {
                   <dt>Получатель</dt>
                   <dd>{trace.data.explanation.receiver ?? '—'}</dd>
                 </dl>
+
+                <SectionTitle>Обратная прослеживаемость</SectionTitle>
+                <div className="small muted" style={{ marginBottom: 8 }}>
+                  Какие автомобили и клиентские заказы зависят от материала {trace.data.requirement.materialCode}.
+                  Это анализ зависимостей, а не автоматически подтверждённый дефицит.
+                  {trace.data.dependantsTruncated && ' Показана ограниченная выборка (50 строк).'}
+                </div>
+                {trace.data.dependants.length ? (
+                  <div className="tbl-wrap">
+                    <table className="tbl">
+                      <thead>
+                        <tr>
+                          <th>Плановый заказ</th>
+                          <th>Клиентский заказ</th>
+                          <th>Позиция</th>
+                          <th className="num">Кол-во</th>
+                          <th>Дата потребности</th>
+                          <th>Получатель</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {trace.data.dependants.map((d, i) => (
+                          <tr key={`${d.planOrderId}-${i}`}>
+                            <td className="code">{d.planOrderId}</td>
+                            <td className="code">{d.customerOrderId}</td>
+                            <td className="code">{d.orderLineId}</td>
+                            <td className="num">
+                              {nf(d.quantity, 3)} {d.uom}
+                            </td>
+                            <td>{d.needDate}</td>
+                            <td>{d.receiverCode ?? '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <EmptyState title="Зависимости не найдены" text="В выборке демо-данных материал не встречается." />
+                )}
 
                 <div className="divider" />
                 <div className="small muted">

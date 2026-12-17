@@ -201,7 +201,7 @@ export class ClickHouseDataAdapter implements DataAdapter {
     throw new AdapterQueryError('clickhouse', 'Модельный эксперимент доступен только в mock-режиме.');
   }
   async getPerformance(): Promise<PerformancePayload> {
-    return { portfolios: [], hypothesis: [], source: 'clickhouse', demo: false };
+    return { portfolios: [], hypothesis: [], passport: null, stages: [], completeness: null, source: 'clickhouse', demo: false };
   }
   async getDataQuality(): Promise<DataQualityPayload> {
     return {

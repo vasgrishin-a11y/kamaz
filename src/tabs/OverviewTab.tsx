@@ -46,13 +46,89 @@ export function OverviewTab() {
       {data && (
         <>
           <div className="grid kpi" style={{ marginBottom: 14 }}>
-            <Kpi label="Заказы в версии" value={data.kpi.ordersInPortfolio} tone="accent" info={kpiDefs.ordersInPortfolio} sub="12 000 заказов" />
-            <Kpi label="Подтверждено расчётом" value={data.kpi.ordersConfirmed} tone="green" info={kpiDefs.ordersConfirmed} sub={`${nf((data.kpi.ordersConfirmed / Math.max(1, data.kpi.ordersInPortfolio)) * 100, 1)}% версии`} />
-            <Kpi label="Плановые заказы" value={data.kpi.planOrders} tone="blue" info={kpiDefs.planOrders} sub="по позициям клиентских заказов" />
-            <Kpi label="Строки потребности" value={data.kpi.requirementRows} tone="magenta" info={kpiDefs.requirementRows} sub="после раскрытия BOM" />
-            <Kpi label="Максимальная глубина BOM" value={data.kpi.maxBomDepth} tone="orange" info={kpiDefs.maxBomDepth} sub="уровней от готового изделия" />
-            <Kpi label="Проблемы и нарушения" value={data.kpi.issues} tone="red" info={kpiDefs.issues} sub="см. вкладку «Производительность»" />
+            <Kpi
+              label="Целевой тестовый портфель"
+              value={data.kpi.targetOrders}
+              tone="accent"
+              info={kpiDefs.targetOrders}
+              sub="12 000 заказов · информационный показатель"
+            />
+            <Kpi
+              label="Фактически загружено заказов"
+              value={data.kpi.loadedOrders}
+              tone="blue"
+              info={kpiDefs.loadedOrders}
+              sub={`${nf((data.kpi.loadedOrders / Math.max(1, data.kpi.targetOrders)) * 100, 1)}% целевого объёма`}
+            />
+            <Kpi
+              label="Заказанные автомобили"
+              value={data.kpi.vehiclesOrdered}
+              tone="green"
+              info={kpiDefs.vehiclesOrdered}
+              sub="сумма количеств по позициям сбыта"
+            />
+            <Kpi
+              label="Сформировано плановых заказов"
+              value={data.kpi.planOrders}
+              tone="magenta"
+              info={kpiDefs.planOrders}
+              sub="индивидуальные автомобили"
+            />
+            <Kpi
+              label="Строки материальной потребности"
+              value={data.kpi.requirementRows}
+              tone="orange"
+              info={kpiDefs.requirementRows}
+              sub="после раскрытия многоуровневого BOM"
+            />
+            <Kpi
+              label="Позаказная прослеживаемость"
+              value={nf(data.kpi.traceabilityPct, 2)}
+              tone={data.kpi.traceabilityPct >= 99 ? 'green' : 'red'}
+              info={kpiDefs.traceabilityPct}
+              sub="% строк с привязкой к заказу"
+            />
           </div>
+
+          <Card
+            title="Аналитические показатели версии"
+            sub="Остальные метрики сведены в аналитический блок, чтобы не дублировать ключевые карточки"
+            style={{ marginBottom: 14 }}
+          >
+            <dl className="def-list">
+              <div className="def-row">
+                <dt>Применённые спецификации</dt>
+                <dd>
+                  {nf(data.kpi.specCount)} — сквозные составы изделий, задействованные в расчёте.
+                </dd>
+              </div>
+              <div className="def-row">
+                <dt>Уникальные материалы</dt>
+                <dd>{nf(data.kpi.uniqueMaterials)} — номенклатурные позиции в позаказной потребности.</dd>
+              </div>
+              <div className="def-row">
+                <dt>Максимальная глубина BOM</dt>
+                <dd>{nf(data.kpi.maxBomDepth)} — уровней от готового изделия до исходного материала.</dd>
+              </div>
+              <div className="def-row">
+                <dt>Задействованные подразделения</dt>
+                <dd>{nf(data.kpi.divisionsCount)} — получатели потребности по организационной сети.</dd>
+              </div>
+              <div className="def-row">
+                <dt>Подтверждено расчётом</dt>
+                <dd>
+                  {nf(data.kpi.ordersConfirmed)} из {nf(data.kpi.ordersInPortfolio)} — заказы с полной
+                  позаказной прослеживаемостью.
+                </dd>
+              </div>
+              <div className="def-row">
+                <dt>Проблемы и нарушения</dt>
+                <dd>
+                  {nf(data.kpi.issues)} — см. вкладку «Производительность», блок качества данных.
+                </dd>
+              </div>
+            </dl>
+          </Card>
 
           <Card
             title="Сквозная цепочка: заказы → автомобили → узлы → компоненты → потребности"
