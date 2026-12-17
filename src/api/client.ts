@@ -1,0 +1,151 @@
+import type {
+  CalculationRun,
+  CustomerOrder,
+  DataQualityPayload,
+  Location,
+  NetworkPayload,
+  OrderDetailPayload,
+  OverviewPayload,
+  PerformancePayload,
+  PlanningCalendar,
+  PlanningScenario,
+  ProductionRequirement,
+  RequirementTrace,
+  SchedulePayload,
+  ShiftExperiment,
+  TestPortfolio,
+} from '../../shared/types.js';
+import type { Filters } from '../../shared/types.js';
+
+export interface ApiMeta {
+  source: 'mock' | 'postgres' | 'clickhouse';
+  demo: boolean;
+  scenarioId: number;
+  runKey: { scenarioId: number; datasetId: string; runId: string } | null;
+  portfolioId: string | null;
+  generatedAt: string;
+  elapsedMs: number;
+  warning: string | null;
+}
+
+export interface Envelope<T> {
+  data: T;
+  meta: ApiMeta;
+}
+
+export interface PagedOrders {
+  orders: CustomerOrder[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface RequirementsPage {
+  rows: ProductionRequirement[];
+  total: number;
+  truncated: boolean;
+}
+
+const BASE = '/api/v1';
+
+/**
+ * Выбор источника данных на клиенте. Значение передаётся параметром `source`
+ * в каждом запросе; сервер переключает адаптер без перезапуска и без изменения UI.
+ */
+let sourceOverride: string | undefined;
+export function setSource(s: string | undefined): void {
+  sourceOverride = s;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<Envelope<T>> {
+  const res = await fetch(`${BASE}${path}`, {
+    headers: { Accept: 'application/json' },
+    ...init,
+  });
+  if (!res.ok) {
+    let message = `HTTP ${res.status}`;
+    try {
+      const body = await res.json();
+      if (body?.error?.message) message = body.error.message;
+    } catch {
+      /* игнорируем */
+    }
+    throw new Error(message);
+  }
+  return (await res.json()) as Envelope<T>;
+}
+
+function qs(params: Record<string, unknown>): string {
+  const sp = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v == null || v === '') continue;
+    sp.set(k, String(v));
+  }
+  if (sourceOverride) sp.set('source', sourceOverride);
+  const s = sp.toString();
+  return s ? `?${s}` : '';
+}
+
+function filterParams(f: Filters): Record<string, unknown> {
+  return {
+    scenarioId: f.scenarioId,
+    portfolioId: f.portfolioId,
+    orderId: f.orderId,
+    orderLineId: f.orderLineId,
+    productCode: f.productCode,
+    materialCode: f.materialCode,
+    plantCode: f.plantCode,
+    warehouseCode: f.warehouseCode,
+    level: f.level,
+    dateFrom: f.dateFrom,
+    dateTo: f.dateTo,
+    status: f.status,
+    calendar: f.calendar,
+    search: f.search,
+    runId: f.runKey?.runId,
+    datasetId: f.runKey?.datasetId,
+  };
+}
+
+export const api = {
+  health: () => request<{ status: string; adapter: string; health: { ok: boolean; message: string }; demo: boolean }>('/health'),
+  connections: () =>
+    request<{
+      source: string;
+      demo: boolean;
+      available: boolean;
+      message: string;
+      warning: string | null;
+      config: Record<string, string>;
+    }>('/connections/status'),
+
+  scenarios: () => request<PlanningScenario[]>('/scenarios'),
+  runs: (scenarioId: number) => request<CalculationRun[]>(`/scenarios/${scenarioId}/runs`),
+  portfolios: () => request<TestPortfolio[]>('/portfolios'),
+  calendars: () => request<PlanningCalendar[]>('/calendars'),
+  locations: () => request<Location[]>('/locations'),
+
+  overview: (f: Filters) => request<OverviewPayload>(`/overview${qs(filterParams(f))}`),
+  orders: (f: Filters, page: number, pageSize: number, sortField: string, sortDir: 'asc' | 'desc') =>
+    request<PagedOrders>(`/orders${qs({ ...filterParams(f), page, pageSize, sortField, sortDir })}`),
+  orderDetail: (orderId: string, lineId: string | null, f: Filters) =>
+    request<OrderDetailPayload>(`/orders/${encodeURIComponent(orderId)}${qs({ ...filterParams(f), lineId })}`),
+  orderBom: (orderId: string, lineId: string | null, f: Filters) =>
+    request<OrderDetailPayload>(`/orders/${encodeURIComponent(orderId)}/bom${qs({ ...filterParams(f), lineId })}`),
+  orderRequirements: (orderId: string, lineId: string | null, f: Filters) =>
+    request<ProductionRequirement[]>(`/orders/${encodeURIComponent(orderId)}/requirements${qs({ ...filterParams(f), lineId })}`),
+  trace: (orderId: string, materialCode: string, f: Filters) =>
+    request<RequirementTrace>(`/orders/${encodeURIComponent(orderId)}/trace${qs({ ...filterParams(f), materialCode })}`),
+
+  network: (f: Filters, mode: 'org' | 'tech' | 'order') =>
+    request<NetworkPayload>(`/network${qs({ ...filterParams(f), mode })}`),
+  requirements: (f: Filters, limit: number) =>
+    request<RequirementsPage>(`/requirements${qs({ ...filterParams(f), limit })}`),
+  schedule: (orderId: string, lineId: string | null, calendar: string, f: Filters) =>
+    request<SchedulePayload>(`/schedule${qs({ ...filterParams(f), orderId, lineId, calendar })}`),
+  shiftRelease: (orderId: string, lineId: string | null, newDate: string, calendar: string, f: Filters) =>
+    request<ShiftExperiment>(`/schedule/shift${qs({ ...filterParams(f), orderId, lineId, calendar, newDate })}`),
+
+  performance: () => request<PerformancePayload>('/performance'),
+  dataQuality: (f: Filters) => request<DataQualityPayload>(`/data-quality${qs(filterParams(f))}`),
+};

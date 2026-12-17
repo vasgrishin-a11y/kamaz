@@ -1,0 +1,130 @@
+/* ══════════════════════════════════════════════════════════════════════
+   In.Plan — дизайн-токены (по фирменному стандарту, октябрь 2026)
+   Основные: тёмно-синий #04143A, акцентный #4769FF, фон #F4F6FA,
+   позитив #0D9F6E, предупреждение #FF8C00, ошибка #FF0017.
+   ══════════════════════════════════════════════════════════════════════ */
+
+:root {
+  --n-0: #ffffff;
+  --n-50: #f4f6fa;
+  --n-100: #e9eef6;
+  --n-150: #dfe5f0;
+  --n-200: #d9e1ef;
+  --n-300: #c6cedc;
+  --n-500: #a1a9b7;
+  --n-600: #637089;
+  --n-700: #31405e;
+  --n-800: #162244;
+  --n-900: #04143a;
+  --n-950: #030e2b;
+
+  --b-50: #e6ecff;
+  --b-100: #cdd8ff;
+  --b-200: #b8c7ff;
+  --b-300: #88c7ff;
+  --b-400: #6380ff;
+  --b-500: #4769ff;
+  --b-600: #1451ff;
+  --b-700: #2d5cff;
+  --b-800: #0f1e4c;
+  --b-900: #04143a;
+  --b-950: #030e2b;
+
+  --accent: #4769ff;
+  --accent-hover: #1451ff;
+  --accent-active: #2d5cff;
+  --accent-2: #88c7ff;
+  --accent-bd: #b8c7ff;
+  --accent-bg: #e6ecff;
+  --accent-dis: #c6cedc;
+
+  --magenta: #a5246c;
+  --pink: #ed0084;
+
+  --bg: #f4f6fa;
+  --surface: #ffffff;
+  --surface-2: #f4f6fa;
+  --surface-3: #eef2f9;
+
+  --text: #04143a;
+  --text-2: #31405e;
+  --text-3: #637089;
+  --text-dis: #c6cedc;
+  --link: #1451ff;
+
+  --line: #e7ecf5;
+  --line-2: #d9e1ef;
+  --divider: #c2ccd9;
+  --ctrl: #c2ccd9;
+
+  --ok: #0d9f6e;
+  --ok-bg: #e6f7f1;
+  --warn: #ff8c00;
+  --warn-bg: #fff3e3;
+  --err: #ff0017;
+  --err-bg: #ffecef;
+
+  --dat-1: #1451ff;
+  --dat-2: #a5246c;
+  --dat-3: #00576a;
+  --dat-4: #f09135;
+  --dat-5: #4528c3;
+  --dat-6: #1b1b63;
+  --dat-7: #0e2c5e;
+  --dat-8: #989fac;
+
+  --r-s: 8px;
+  --r-m: 14px;
+  --r-l: 22px;
+
+  --sh-card: 0 1px 2px rgba(4, 20, 58, 0.04), 0 6px 18px rgba(4, 20, 58, 0.035);
+  --sh-pop: 0 12px 32px rgba(4, 20, 58, 0.14), 0 2px 6px rgba(4, 20, 58, 0.06);
+  --sh-modal: 0 22px 58px rgba(4, 20, 58, 0.32);
+  --sh-btn: 0 4px 12px rgba(71, 105, 255, 0.28);
+  --sh-btn-h: 0 6px 16px rgba(20, 81, 255, 0.36);
+
+  --grad-rail: linear-gradient(180deg, #04143a 0%, #071844 68%, #0f1e4c 100%);
+  --grad-hero: linear-gradient(120deg, #04143a 0%, #0f1e4c 55%, #1451ff 130%);
+  --grad-sum: linear-gradient(180deg, #4769ff 0%, #a5246c 58%, #ff8c00 100%);
+
+  --font: 'Manrope', Arial, sans-serif;
+  --topbar-h: 64px;
+  --filter-h: 56px;
+}
+
+[data-theme='dark'] {
+  --bg: #04143a;
+  --surface: #0f1f49;
+  --surface-2: #182754;
+  --surface-3: #1d2e5c;
+  --text: #ffffff;
+  --text-2: #cfd7e8;
+  --text-3: #a1a9b7;
+  --text-dis: #525464;
+  --link: #88c7ff;
+  --line: #1d2e5c;
+  --line-2: #273b70;
+  --divider: #394f87;
+  --ctrl: #394f87;
+  --b-50: rgba(71, 105, 255, 0.14);
+  --b-100: rgba(71, 105, 255, 0.24);
+  --b-200: #273b70;
+  --accent: #4769ff;
+  --accent-hover: #6380ff;
+  --accent-active: #7b94ff;
+  --accent-2: #88c7ff;
+  --accent-bd: #394f87;
+  --accent-bg: rgba(71, 105, 255, 0.24);
+  --accent-dis: #394f87;
+  --ok: #22d394;
+  --ok-bg: rgba(13, 159, 110, 0.18);
+  --err: #ff4757;
+  --err-bg: rgba(255, 0, 23, 0.18);
+  --warn: #ff9b21;
+  --warn-bg: rgba(255, 140, 0, 0.17);
+  --n-50: #182754;
+  --n-100: #213264;
+  --sh-card: 0 1px 2px rgba(0, 0, 0, 0.2), 0 6px 18px rgba(0, 0, 0, 0.15);
+  --sh-pop: 0 12px 32px rgba(0, 0, 0, 0.35), 0 2px 6px rgba(0, 0, 0, 0.15);
+  --sh-modal: 0 22px 58px rgba(0, 0, 0, 0.5);
+}
