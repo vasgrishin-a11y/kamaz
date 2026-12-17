@@ -29,6 +29,27 @@ import type {
 import type { DataAdapter, OrderQuery, PagedOrders } from './types.js';
 import { AdapterQueryError, AdapterUnavailableError } from './errors.js';
 import { config, safeIdent } from '../config.js';
+import { assertReadOnlySql } from '../db/readonly.js';
+
+export interface ClickHouseAdapterOptions {
+  url: string;
+  user: string;
+  password: string;
+  database: string;
+  /** Режим readonly: параметр ClickHouse + запрет изменяющих запросов на backend. */
+  readonly: boolean;
+}
+
+/** Значения по умолчанию — из переменных окружения. */
+export function clickHouseOptionsFromConfig(): ClickHouseAdapterOptions {
+  return {
+    url: config.ch.url,
+    user: config.ch.user,
+    password: config.ch.password,
+    database: config.ch.database,
+    readonly: true,
+  };
+}
 
 interface ChRow {
   [key: string]: unknown;
@@ -36,19 +57,33 @@ interface ChRow {
 
 export class ClickHouseDataAdapter implements DataAdapter {
   readonly kind: DataSourceKind = 'clickhouse';
-  private db: string;
+  private opts: ClickHouseAdapterOptions;
 
-  constructor() {
-    this.db = config.ch.database;
-    if (!config.ch.url) {
+  constructor(options?: Partial<ClickHouseAdapterOptions>) {
+    this.opts = { ...clickHouseOptionsFromConfig(), ...options };
+    if (!this.opts.url) {
       throw new AdapterUnavailableError('clickhouse', 'CH_URL не задан — адаптер не настроен');
     }
   }
 
+  private get db(): string {
+    return this.opts.database;
+  }
+
   private async query(sql: string): Promise<ChRow[]> {
-    const url = new URL('/?default_format=JSONEachRow', config.ch.url);
+    try {
+      assertReadOnlySql(sql);
+    } catch (e) {
+      throw new AdapterQueryError('clickhouse', (e as Error).message);
+    }
+    const url = new URL('/?default_format=JSONEachRow', this.opts.url);
     url.searchParams.set('database', this.db);
-    const auth = Buffer.from(`${config.ch.user}:${config.ch.password}`).toString('base64');
+    if (this.opts.readonly) {
+      url.searchParams.set('readonly', '1');
+      url.searchParams.set('allow_ddl', '0');
+    }
+    url.searchParams.set('max_execution_time', '20');
+    const auth = Buffer.from(`${this.opts.user}:${this.opts.password}`).toString('base64');
     let res: Response;
     try {
       res = await fetch(url, {

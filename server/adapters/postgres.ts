@@ -32,6 +32,35 @@ import type { DataAdapter, OrderQuery, PagedOrders } from './types.js';
 import { AdapterQueryError, AdapterUnavailableError } from './errors.js';
 import { config, safeSchema, safeIdent } from '../config.js';
 import { pgListColumns, pgResolveSchema, pgPresentDataTables } from '../db/postgres.js';
+import { assertReadOnlySql } from '../db/readonly.js';
+import type { SslMode } from '../db/session.js';
+
+export interface PostgresAdapterOptions {
+  host: string;
+  port: number;
+  database: string;
+  user: string;
+  password: string;
+  schema: string;
+  ssl: SslMode;
+  metaDatabase: string;
+  processingDatabase: string;
+}
+
+/** Значения по умолчанию — из переменных окружения. */
+export function postgresOptionsFromConfig(): PostgresAdapterOptions {
+  return {
+    host: config.pg.host,
+    port: config.pg.port,
+    database: config.pg.database,
+    user: config.pg.user,
+    password: config.pg.password,
+    schema: config.pg.schema,
+    ssl: config.pg.ssl,
+    metaDatabase: config.pg.metaDatabase,
+    processingDatabase: config.pg.processingDatabase,
+  };
+}
 
 export class PostgresDataAdapter implements DataAdapter {
   readonly kind: DataSourceKind = 'postgres';
@@ -41,22 +70,36 @@ export class PostgresDataAdapter implements DataAdapter {
   private schemaResolved = false;
   private columnCache = new Map<string, Set<string>>();
 
-  constructor() {
-    const schema = safeSchema(config.pg.schema);
-    if (!schema) throw new AdapterUnavailableError('postgres', `Недопустимое имя схемы: ${config.pg.schema}`);
-    if (!config.pg.user) {
+  private opts: PostgresAdapterOptions;
+
+  constructor(options?: Partial<PostgresAdapterOptions>) {
+    this.opts = { ...postgresOptionsFromConfig(), ...options };
+    const schema = safeSchema(this.opts.schema);
+    if (!schema) throw new AdapterUnavailableError('postgres', `Недопустимое имя схемы: ${this.opts.schema}`);
+    if (!this.opts.user) {
       throw new AdapterUnavailableError('postgres', 'PGUSER не задан — адаптер не настроен');
     }
     this.pool = new Pool({
-      host: config.pg.host,
-      port: config.pg.port,
-      user: config.pg.user,
-      password: config.pg.password,
-      database: config.pg.database,
+      host: this.opts.host,
+      port: this.opts.port,
+      user: this.opts.user,
+      password: this.opts.password,
+      database: this.opts.database,
       max: 4,
       statement_timeout: 20_000,
       query_timeout: 20_000,
+      connectionTimeoutMillis: 15_000,
+      idleTimeoutMillis: 30_000,
+      application_name: 'kamaz-dashboard-readonly',
     });
+    // Гарантия режима только чтение на уровне сессии PostgreSQL.
+    this.pool.on('connect', (client) => {
+      client
+        .query('SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY')
+        .then(() => client.query('SET statement_timeout = 20000'))
+        .catch(() => undefined);
+    });
+    this.pool.on('error', () => undefined);
   }
 
   /** Фактическая схема: PGSCHEMA, либо первая public_NNNN с independent_demand. */
@@ -64,10 +107,10 @@ export class PostgresDataAdapter implements DataAdapter {
     if (!this.schemaResolved) {
       this.schemaResolved = true;
       try {
-        const r = await pgResolveSchema(this.pool!, config.pg.schema);
+        const r = await pgResolveSchema(this.pool!, this.opts.schema);
         this.schema = r.schema;
       } catch {
-        this.schema = safeSchema(config.pg.schema);
+        this.schema = safeSchema(this.opts.schema);
       }
     }
     return this.schema;
@@ -100,17 +143,21 @@ export class PostgresDataAdapter implements DataAdapter {
 
   /** Пул к базе метаданных (pgs_app_metadata_db), если она отличается. */
   private async meta(): Promise<Pool | null> {
-    if (!config.pg.metaDatabase || config.pg.metaDatabase === config.pg.database) return this.pool;
+    if (!this.opts.metaDatabase || this.opts.metaDatabase === this.opts.database) return this.pool;
     if (!this.metaPool) {
       this.metaPool = new Pool({
-        host: config.pg.host,
-        port: config.pg.port,
-        user: config.pg.user,
-        password: config.pg.password,
-        database: config.pg.metaDatabase,
+        host: this.opts.host,
+        port: this.opts.port,
+        user: this.opts.user,
+        password: this.opts.password,
+        database: this.opts.metaDatabase,
         max: 2,
         statement_timeout: 15_000,
         query_timeout: 15_000,
+        application_name: 'kamaz-dashboard-readonly-meta',
+      });
+      this.metaPool.on('connect', (client) => {
+        client.query('SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY').catch(() => undefined);
       });
     }
     return this.metaPool;
@@ -118,6 +165,11 @@ export class PostgresDataAdapter implements DataAdapter {
 
   private async q(sql: string, params: unknown[] = []) {
     if (!this.pool) throw new AdapterUnavailableError('postgres', 'Пул подключения не создан');
+    try {
+      assertReadOnlySql(sql);
+    } catch (e) {
+      throw new AdapterQueryError('postgres', (e as Error).message);
+    }
     try {
       return await this.pool.query(sql, params);
     } catch (e) {
@@ -178,7 +230,7 @@ export class PostgresDataAdapter implements DataAdapter {
     if (pool) {
       r = await pool
         .query(
-          `SELECT id, name, status FROM ${safeIdent(config.pg.metaDatabase) ?? 'public'}.scenario WHERE id = $1 LIMIT 1`,
+          `SELECT id, name, status FROM ${safeIdent(this.opts.metaDatabase) ?? 'public'}.scenario WHERE id = $1 LIMIT 1`,
           [5066],
         )
         .catch(() => null);

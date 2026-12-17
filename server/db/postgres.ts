@@ -40,6 +40,7 @@ export function pgPoolConfig(overrides: Partial<PoolConfig> = {}): PoolConfig {
     password: config.pg.password,
     database: config.pg.database,
     max: 4,
+    connectionTimeoutMillis: 8_000,
     statement_timeout: 20_000,
     query_timeout: 20_000,
     ...overrides,

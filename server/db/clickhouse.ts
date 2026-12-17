@@ -1,8 +1,9 @@
 /**
  * Тонкий слой доступа к ClickHouse (HTTP-интерфейс, только чтение).
  *
- * Используются только запросы SELECT/DESCRIBE/SHOW. Учётные данные из переменных окружения,
- * в ответы API не попадают. Имена баз и таблиц проходят строгую валидацию.
+ * Используются только запросы SELECT/DESCRIBE/SHOW. Учётные данные приходят из сессии
+ * (оперативная память) или из переменных окружения и в ответы API не попадают.
+ * Имена баз и таблиц проходят строгую валидацию; запросы отправляются с readonly=1.
  */
 
 import { config, safeIdent } from '../config.js';
@@ -28,21 +29,41 @@ export interface ChTestResult {
   error?: string;
 }
 
+/** Параметры подключения; пароль хранится только в памяти процесса. */
+export interface ChConnection {
+  url: string;
+  user: string;
+  password: string;
+  database: string;
+}
+
+export function chConnectionFromConfig(): ChConnection {
+  return {
+    url: config.ch.url,
+    user: config.ch.user,
+    password: config.ch.password,
+    database: config.ch.database,
+  };
+}
+
 interface ChRow {
   [key: string]: unknown;
 }
 
-function chUrl(database?: string): URL {
-  const base = config.ch.url.replace(/\/+$/, '');
+function chUrl(conn: ChConnection, database?: string): URL {
+  const base = conn.url.replace(/\/+$/, '');
   const url = new URL(`${base}/`);
   url.searchParams.set('default_format', 'JSONEachRow');
+  url.searchParams.set('readonly', '1');
+  url.searchParams.set('allow_ddl', '0');
+  url.searchParams.set('max_execution_time', '20');
   if (database) url.searchParams.set('database', database);
   return url;
 }
 
-async function chRaw(database: string | undefined, sql: string): Promise<string> {
-  const auth = Buffer.from(`${config.ch.user}:${config.ch.password}`).toString('base64');
-  const res = await fetch(chUrl(database), {
+async function chRaw(conn: ChConnection, database: string | undefined, sql: string): Promise<string> {
+  const auth = Buffer.from(`${conn.user}:${conn.password}`).toString('base64');
+  const res = await fetch(chUrl(conn, database), {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain', Authorization: `Basic ${auth}` },
     body: sql,
@@ -55,8 +76,8 @@ async function chRaw(database: string | undefined, sql: string): Promise<string>
   return res.text();
 }
 
-async function chQuery(database: string | undefined, sql: string): Promise<ChRow[]> {
-  const text = await chRaw(database, sql);
+async function chQuery(conn: ChConnection, database: string | undefined, sql: string): Promise<ChRow[]> {
+  const text = await chRaw(conn, database, sql);
   if (!text.trim()) return [];
   return text
     .trim()
@@ -65,15 +86,19 @@ async function chQuery(database: string | undefined, sql: string): Promise<ChRow
 }
 
 /** Базы, доступные пользователю (только содержащие Data_public_* и системные). */
-export async function chListDatabases(): Promise<string[]> {
-  const rows = await chQuery(undefined, `SELECT name FROM system.databases ORDER BY name`);
+export async function chListDatabases(conn: ChConnection = chConnectionFromConfig()): Promise<string[]> {
+  const rows = await chQuery(conn, undefined, `SELECT name FROM system.databases ORDER BY name`);
   return rows.map((r) => String(r.name ?? ''));
 }
 
-export async function chListTables(database: string): Promise<ChTableInfo[]> {
+export async function chListTables(
+  database: string,
+  conn: ChConnection = chConnectionFromConfig(),
+): Promise<ChTableInfo[]> {
   const safe = safeIdent(database);
   if (!safe) return [];
   const rows = await chQuery(
+    conn,
     safe,
     `SELECT name, engine FROM system.tables WHERE database = '${safe.replace(/'/g, "\\'")}' ORDER BY name`,
   );
@@ -81,11 +106,15 @@ export async function chListTables(database: string): Promise<ChTableInfo[]> {
 }
 
 /** Колонки таблицы: фактические имена и типы — основа для уточнения маппинга. */
-export async function chListColumns(database: string, table: string): Promise<ChColumnInfo[]> {
+export async function chListColumns(
+  database: string,
+  table: string,
+  conn: ChConnection = chConnectionFromConfig(),
+): Promise<ChColumnInfo[]> {
   const safeDb = safeIdent(database);
   const safeTable = safeIdent(table);
   if (!safeDb || !safeTable) return [];
-  const rows = await chQuery(safeDb, `DESCRIBE TABLE ${safeDb}.${safeTable}`);
+  const rows = await chQuery(conn, safeDb, `DESCRIBE TABLE ${safeDb}.${safeTable}`);
   return rows.map((r) => ({
     name: String(r.name ?? ''),
     type: String(r.type ?? ''),
@@ -100,15 +129,18 @@ export function chNormalizeDatabase(name: string | null | undefined): string {
 }
 
 /** Полная проверка подключения: версия, базы, таблицы выбранной БД. */
-export async function chTestConnection(database?: string): Promise<ChTestResult> {
+export async function chTestConnection(
+  database?: string,
+  conn: ChConnection = chConnectionFromConfig(),
+): Promise<ChTestResult> {
   try {
-    const versionRows = await chQuery(undefined, 'SELECT version() AS v');
+    const versionRows = await chQuery(conn, undefined, 'SELECT version() AS v');
     const version = String(versionRows[0]?.v ?? '');
-    const db = chNormalizeDatabase(database);
-    const databases = await chListDatabases();
+    const db = chNormalizeDatabase(database ?? conn.database);
+    const databases = await chListDatabases(conn);
     let tables: ChTableInfo[] = [];
     try {
-      tables = await chListTables(db);
+      tables = await chListTables(db, conn);
     } catch {
       tables = [];
     }

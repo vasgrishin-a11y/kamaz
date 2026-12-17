@@ -57,9 +57,24 @@ export function setSource(s: string | undefined): void {
   sourceOverride = s;
 }
 
+/**
+ * Идентификатор сессии подключения хранится только в памяти страницы.
+ * Пароль — никогда: он уходит в POST /connections/connect и остаётся в RAM сервера.
+ */
+let sessionId: string | null = null;
+export function setSessionId(id: string | null): void {
+  sessionId = id;
+}
+export function getSessionId(): string | null {
+  return sessionId;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<Envelope<T>> {
   const res = await fetch(`${BASE}${path}`, {
-    headers: { Accept: 'application/json' },
+    headers: {
+      Accept: 'application/json',
+      ...(sessionId ? { 'x-db-session': sessionId } : {}),
+    },
     ...init,
   });
   if (!res.ok) {
@@ -123,6 +138,70 @@ export const api = {
       warning: string | null;
       config: Record<string, string>;
     }>('/connections/status'),
+
+  // ── Окно настроек подключения: параметры вводятся в UI, пароль — только в RAM сервера ──
+  connectionDefaults: () =>
+    request<{
+      scenarioId: number;
+      pg: {
+        host: string;
+        port: number;
+        database: string;
+        schema: string;
+        user: string;
+        metaDatabase: string;
+        processingDatabase: string;
+        ssl: 'auto' | 'off' | 'insecure' | 'strict';
+        passwordSet: boolean;
+      };
+      ch: {
+        url: string;
+        user: string;
+        database: string;
+        readonly: boolean;
+        passwordSet: boolean;
+      };
+    }>('/connections/defaults'),
+  connect: (payload: {
+    pg?: Record<string, unknown>;
+    ch?: Record<string, unknown>;
+    scenarioId?: number;
+  }) =>
+    request<{
+      ok: boolean;
+      sessionId: string;
+      pg: { ok: boolean | null; message: string };
+      ch: { ok: boolean | null; message: string };
+      session: {
+        id: string;
+        scenarioId: number;
+        pg: Record<string, unknown>;
+        ch: Record<string, unknown>;
+      };
+    }>('/connections/connect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  disconnect: () =>
+    request<{ ok: boolean; session: null }>('/connections/disconnect', { method: 'POST' }),
+  versions: () =>
+    request<{
+      ok: boolean;
+      defaultScenarioId: number;
+      defaultScenario: string;
+      scenarios: { id: number; name: string }[];
+      schema: string | null;
+      schemaExists: boolean;
+      schemas: string[];
+      message: string;
+    }>('/connections/versions'),
+  diagnostics: () =>
+    request<{
+      generatedAt: string;
+      postgres: Record<string, unknown>;
+      clickhouse: Record<string, unknown>;
+    }>('/connections/diagnostics'),
 
   scenarios: () => request<PlanningScenario[]>('/scenarios'),
   runs: (scenarioId: number) => request<CalculationRun[]>(`/scenarios/${scenarioId}/runs`),
