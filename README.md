@@ -27,7 +27,7 @@ npm run dev          # frontend на 5173 (прокси /api → 3001) + backend
 
 ```bash
 npm run typecheck    # TypeScript: frontend + backend
-npm test             # vitest: 53 теста (модель, календарь, API, БД-диагностика, дымовой, монтирование)
+npm test             # vitest: 54 теста (модель, календарь, API, БД-диагностика, дымовой, монтирование)
 npm run build        # production-сборка в dist/
 ```
 
