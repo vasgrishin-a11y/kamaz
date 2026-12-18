@@ -6,3 +6,6 @@ dist/
 coverage/
 .DS_Store
 .vite/
+
+# Отчёт диагностики БД (содержит структуру реальных таблиц, без паролей)
+db-probe-result.json

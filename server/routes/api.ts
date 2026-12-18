@@ -2,7 +2,32 @@ import { Router } from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import type { ApiMeta, Filters, RunKey } from '../../shared/types.js';
 import { AdapterQueryError, AdapterUnavailableError } from '../adapters/errors.js';
-import { resolveAdapter } from '../adapters/index.js';
+import { clearAdapterCache, resolveAdapter } from '../adapters/index.js';
+import { config, inplanDefaults, safeSchema } from '../config.js';
+import {
+  createPgPool,
+  pgListColumns,
+  pgListSchemas,
+  pgTestConnection,
+} from '../db/postgres.js';
+import {
+  chConnectionFromConfig,
+  chListColumns,
+  chListDatabases,
+  chListTables,
+  chNormalizeDatabase,
+  chTestConnection,
+  type ChConnection,
+} from '../db/clickhouse.js';
+import {
+  chConnectionFromSession,
+  createSession,
+  destroySession,
+  getSession,
+  pgPoolFromSession,
+  publicView,
+} from '../db/session.js';
+import { runClickHouseDiagnostics, runPostgresDiagnostics } from '../db/diagnostics.js';
 
 interface Ctx {
   adapter: import('../adapters/types.js').DataAdapter;
@@ -10,12 +35,19 @@ interface Ctx {
   warning: string | null;
 }
 
-const SOURCES = new Set(['mock', 'postgres', 'clickhouse', 'auto']);
+const SOURCES = new Set(['demo', 'mock', 'postgres', 'clickhouse', 'auto']);
+
+function sessionIdOf(req: Request): string | null {
+  const h = req.header('x-db-session');
+  if (h && h.trim()) return h.trim();
+  const q = req.query.sessionId;
+  return q ? String(q) : null;
+}
 
 async function ctxFor(req: Request): Promise<Ctx> {
   const raw = String(req.query.source ?? '');
   const source = SOURCES.has(raw) ? raw : undefined;
-  const r = await resolveAdapter(source);
+  const r = await resolveAdapter(source, sessionIdOf(req));
   return { adapter: r.adapter, source: r.adapter.kind, warning: r.warning };
 }
 
@@ -49,6 +81,19 @@ function parseFilters(q: Request['query']): Filters {
   };
 }
 
+function plainMeta(req: Request, elapsedMs = 0): ApiMeta {
+  return {
+    source: 'mock',
+    demo: true,
+    scenarioId: Number(req.query.scenarioId ?? 5066),
+    runKey: null,
+    portfolioId: (req.query.portfolioId as string) || null,
+    generatedAt: new Date().toISOString(),
+    elapsedMs,
+    warning: null,
+  };
+}
+
 function meta(ctx: Ctx, req: Request, elapsedMs = 0): ApiMeta {
   return {
     source: ctx.source,
@@ -79,6 +124,203 @@ function timed(fn: (req: Request, ctx: Ctx) => Promise<unknown>) {
 export function buildRouter(): Router {
   const router = Router();
 
+  /** Пул PG из сессии (пароль — только в RAM), иначе из окружения. */
+  function pgPoolFor(req: Request) {
+    const s = getSession(sessionIdOf(req));
+    return s ? pgPoolFromSession(s.pg) : createPgPool();
+  }
+
+  /** Параметры CH из сессии, иначе из окружения. */
+  function chConnFor(req: Request): ChConnection {
+    const s = getSession(sessionIdOf(req));
+    return s ? chConnectionFromSession(s.ch) : chConnectionFromConfig();
+  }
+
+  // Предзаполненные параметры для окна настроек (без паролей).
+  router.get('/connections/defaults', async (req, res) => {
+    // env-переменные важнее; если их нет — известные параметры In.Plan.
+    const pgHost = process.env.PGHOST || inplanDefaults.pg.host;
+    const pgPort = process.env.PGPORT ? Number(process.env.PGPORT) : inplanDefaults.pg.port;
+    const pgUser = process.env.PGUSER || inplanDefaults.pg.user;
+    const pgSsl = (process.env.PGSSL || inplanDefaults.pg.ssl) as 'auto' | 'off' | 'insecure' | 'strict';
+    const pgDatabase = process.env.PGDATABASE || inplanDefaults.pg.database;
+    const pgSchema = process.env.PGSCHEMA || inplanDefaults.pg.schema;
+    const pgMeta = process.env.PGMETADATABASE || inplanDefaults.pg.metaDatabase;
+    const pgProc = process.env.PGPROCESSINGDATABASE || inplanDefaults.pg.processingDatabase;
+    const chUrl = process.env.CH_URL || inplanDefaults.ch.url;
+    const chUser = process.env.CH_USER || inplanDefaults.ch.user;
+    const chDatabase = process.env.CH_DATABASE || inplanDefaults.ch.database;
+    res.json({
+      data: {
+        scenarioId: process.env.SCENARIO_ID ? Number(process.env.SCENARIO_ID) : inplanDefaults.scenarioId,
+        pg: {
+          host: pgHost,
+          port: pgPort,
+          database: pgDatabase,
+          schema: pgSchema,
+          user: pgUser,
+          metaDatabase: pgMeta,
+          processingDatabase: pgProc,
+          ssl: pgSsl,
+          passwordSet: Boolean(config.pg.password),
+        },
+        ch: {
+          url: chUrl,
+          user: chUser,
+          database: chDatabase,
+          readonly: true,
+          passwordSet: Boolean(config.ch.password),
+        },
+      },
+      meta: plainMeta(req),
+    });
+  });
+
+  // ── Сессия подключения: параметры введены в UI, пароль — только в RAM ───────
+  router.post('/connections/connect', async (req, res, next) => {
+    const t0 = performance.now();
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const pg = body.pg as Record<string, unknown> | undefined;
+      const ch = body.ch as Record<string, unknown> | undefined;
+      if (!pg && !ch) {
+        return res.status(400).json({ error: { code: 'bad_request', message: 'Передайте параметры pg или ch' } });
+      }
+      const pgConfig = {
+        host: String(pg?.host ?? config.pg.host),
+        port: Number(pg?.port ?? config.pg.port),
+        database: String(pg?.database ?? config.pg.database),
+        user: String(pg?.user ?? config.pg.user),
+        password: String(pg?.password ?? ''),
+        schema: String(pg?.schema ?? config.pg.schema),
+        ssl: String(pg?.ssl ?? config.pg.ssl) as 'auto' | 'off' | 'insecure' | 'strict',
+        metaDatabase: String(pg?.metaDatabase ?? config.pg.metaDatabase),
+        processingDatabase: String(pg?.processingDatabase ?? config.pg.processingDatabase),
+      };
+      const chConfig = {
+        url: String(ch?.url ?? config.ch.url),
+        user: String(ch?.user ?? config.ch.user),
+        password: String(ch?.password ?? ''),
+        database: String(ch?.database ?? config.ch.database),
+        readonly: ch?.readonly !== false,
+      };
+      // проверяем обе БД независимо и параллельно: медленная не блокирует вторую
+      const [pgResult, chResult] = await Promise.all([
+        pg
+          ? (async () => {
+              const pool = pgPoolFromSession(pgConfig);
+              try {
+                return await pgTestConnection(pool);
+              } finally {
+                await pool.end().catch(() => undefined);
+              }
+            })()
+          : Promise.resolve(null),
+        ch ? chTestConnection(chConfig.database, chConfig) : Promise.resolve(null),
+      ]);
+      const session = createSession({
+        pg: pgConfig,
+        ch: chConfig,
+        scenarioId: Number(body.scenarioId ?? config.scenarioId),
+      });
+      clearAdapterCache();
+      res.json({
+        data: {
+          ok: (pgResult ? pgResult.ok : true) && (chResult ? chResult.ok : true),
+          sessionId: session.id,
+          pg: { ok: pgResult?.ok ?? null, message: pgResult?.message ?? 'не проверялось' },
+          ch: { ok: chResult?.ok ?? null, message: chResult?.message ?? 'не проверялось' },
+          session: publicView(session),
+        },
+        meta: plainMeta(req, Math.round(performance.now() - t0)),
+      });
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  router.post('/connections/disconnect', async (req, res) => {
+    const s = getSession(sessionIdOf(req));
+    if (s) destroySession(s.id);
+    clearAdapterCache();
+    res.json({ data: { ok: true, session: null }, meta: plainMeta(req) });
+  });
+
+  router.get('/connections/versions', async (req, res, next) => {
+    const t0 = performance.now();
+    try {
+      const s = getSession(sessionIdOf(req));
+      if (!s) return res.status(400).json({ error: { code: 'no_session', message: 'Нет активной сессии. Сначала нажмите «Подключиться».' } });
+      const pool = pgPoolFor(req);
+      try {
+        const d = await runPostgresDiagnostics(
+          pool,
+          { host: s.pg.host, port: s.pg.port, user: s.pg.user, password: s.pg.password, database: s.pg.database },
+          { schema: s.pg.schema, detailed: false },
+        );
+        const scenarios = d.metadataDatabase?.scenarios ?? [];
+        const def = scenarios.find((x) => x.id === s.scenarioId) ?? scenarios[0] ?? null;
+        res.json({
+          data: {
+            ok: d.ok,
+            defaultScenarioId: s.scenarioId,
+            defaultScenario: def?.name ?? `scenario ${s.scenarioId}`,
+            scenarios,
+            schema: d.schemaExists ? s.pg.schema : null,
+            schemaExists: d.schemaExists,
+            schemas: d.schemas ?? [],
+            message: d.message,
+          },
+          meta: plainMeta(req, Math.round(performance.now() - t0)),
+        });
+      } finally {
+        await pool.end().catch(() => undefined);
+      }
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  router.get('/connections/diagnostics', async (req, res, next) => {
+    const t0 = performance.now();
+    try {
+      const s = getSession(sessionIdOf(req));
+      if (!s) return res.status(400).json({ error: { code: 'no_session', message: 'Нет активной сессии. Сначала нажмите «Подключиться».' } });
+      const pool = pgPoolFor(req);
+      try {
+        const base = {
+          host: s.pg.host,
+          port: s.pg.port,
+          user: s.pg.user,
+          password: s.pg.password,
+          database: s.pg.database,
+        };
+        const [pgd, chd] = await Promise.all([
+          runPostgresDiagnostics(pool, base, { schema: s.pg.schema, detailed: true }),
+          runClickHouseDiagnostics({
+            url: s.ch.url,
+            user: s.ch.user,
+            password: s.ch.password,
+            database: s.ch.database,
+            detailed: true,
+          }),
+        ]);
+        res.json({
+          data: {
+            generatedAt: new Date().toISOString(),
+            postgres: pgd,
+            clickhouse: chd,
+          },
+          meta: plainMeta(req, Math.round(performance.now() - t0)),
+        });
+      } finally {
+        await pool.end().catch(() => undefined);
+      }
+    } catch (e) {
+      next(e);
+    }
+  });
+
   router.get('/health', async (req, res, next) => {
     try {
       const ctx = await ctxFor(req);
@@ -105,8 +347,16 @@ export function buildRouter(): Router {
           warning: ctx.warning,
           config: {
             dataSource: process.env.DATA_SOURCE || 'mock',
-            pgSchema: process.env.PGSCHEMA || 'public_5066',
-            chDatabase: process.env.CH_DATABASE || 'Data_public_5066',
+            pgHost: config.pg.host,
+            pgPort: String(config.pg.port),
+            pgDatabase: config.pg.database,
+            pgUser: config.pg.user,
+            pgSchema: config.pg.schema,
+            pgPasswordSet: Boolean(config.pg.password),
+            chUrl: config.ch.url,
+            chUser: config.ch.user,
+            chDatabase: config.ch.database,
+            chPasswordSet: Boolean(config.ch.password),
           },
         },
         meta: meta(ctx, req),
@@ -166,6 +416,152 @@ export function buildRouter(): Router {
     if (!orderId || !newDate) throw new AdapterQueryError(ctx.source, 'orderId и newDate обязательны');
     return ctx.adapter.shiftRelease(orderId, (req.query.lineId as string) || null, newDate, String(req.query.calendar || 'W8'));
   }));
+
+  // ── Диагностика подключений (только чтение, без учётных данных в ответе) ────────
+  router.get('/connections/postgres', async (req, res, next) => {
+    const t0 = performance.now();
+    const pool = pgPoolFor(req);
+    try {
+      const requested = req.query.schema ? String(req.query.schema) : undefined;
+      if (requested && !safeSchema(requested)) {
+        throw new AdapterQueryError('postgres', `Недопустимое имя схемы: ${requested}`);
+      }
+      const result = await pgTestConnection(pool);
+      const schemas = result.ok
+        ? requested
+          ? await pgListSchemas(pool).catch(() => [])
+          : result.schemaCandidates ?? (await pgListSchemas(pool).catch(() => []))
+        : [];
+      res.json({
+        data: {
+          ...result,
+          schemaCandidates: schemas,
+          requestedSchema: requested ?? config.pg.schema,
+          config: {
+            host: config.pg.host,
+            port: config.pg.port,
+            database: config.pg.database,
+            user: config.pg.user,
+            schema: config.pg.schema,
+            metaDatabase: config.pg.metaDatabase,
+            passwordSet: Boolean(config.pg.password),
+          },
+        },
+        meta: plainMeta(req, Math.round(performance.now() - t0)),
+      });
+    } catch (e) {
+      next(e);
+    } finally {
+      await pool.end().catch(() => undefined);
+    }
+  });
+
+  router.get('/connections/postgres/columns', async (req, res, next) => {
+    const t0 = performance.now();
+    const pool = pgPoolFor(req);
+    try {
+      const schema = String(req.query.schema || config.pg.schema);
+      const table = String(req.query.table || '');
+      if (!safeSchema(schema)) throw new AdapterQueryError('postgres', `Недопустимое имя схемы: ${schema}`);
+      if (!table) throw new AdapterQueryError('postgres', 'table обязателен');
+      try {
+        const columns = await pgListColumns(pool, schema, table);
+        res.json({ data: { ok: true, schema, table, columns }, meta: plainMeta(req, Math.round(performance.now() - t0)) });
+      } catch (e) {
+        res.json({
+          data: { ok: false, schema, table, columns: [], message: (e as Error).message },
+          meta: plainMeta(req, Math.round(performance.now() - t0)),
+        });
+      }
+    } catch (e) {
+      next(e);
+    } finally {
+      await pool.end().catch(() => undefined);
+    }
+  });
+
+  router.get('/connections/clickhouse', async (req, res, next) => {
+    const t0 = performance.now();
+    try {
+      const p = chConnFor(req);
+      const database = chNormalizeDatabase(req.query.database ? String(req.query.database) : p.database);
+      const result = await chTestConnection(database, p);
+      const databases = result.ok ? result.databases ?? (await chListDatabases().catch(() => [])) : [];
+      const tables = result.ok
+        ? result.tables ?? (await chListTables(database, chConnFor(req)).then((t) => t.map((x) => x.name)).catch(() => []))
+        : [];
+      res.json({
+        data: {
+          ...result,
+          databases,
+          tables,
+          config: {
+            url: config.ch.url,
+            user: config.ch.user,
+            database,
+            passwordSet: Boolean(config.ch.password),
+          },
+        },
+        meta: plainMeta(req, Math.round(performance.now() - t0)),
+      });
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  router.get('/connections/clickhouse/columns', async (req, res, next) => {
+    const t0 = performance.now();
+    try {
+      const p = chConnFor(req);
+      const database = chNormalizeDatabase(req.query.database ? String(req.query.database) : p.database);
+      const table = String(req.query.table || '');
+      if (!table) throw new AdapterQueryError('clickhouse', 'table обязателен');
+      try {
+        const columns = await chListColumns(database, table, chConnFor(req));
+        res.json({ data: { ok: true, database, table, columns }, meta: plainMeta(req, Math.round(performance.now() - t0)) });
+      } catch (e) {
+        res.json({
+          data: { ok: false, database, table, columns: [], message: (e as Error).message },
+          meta: plainMeta(req, Math.round(performance.now() - t0)),
+        });
+      }
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  router.get('/connections/test', async (req, res, next) => {
+    const t0 = performance.now();
+    const source = String(req.query.source ?? 'mock');
+    try {
+      if (source === 'postgres') {
+        const pool = createPgPool();
+        try {
+          const r = await pgTestConnection(pool);
+          res.json({ data: { source, ...r }, meta: plainMeta(req, Math.round(performance.now() - t0)) });
+        } finally {
+          await pool.end().catch(() => undefined);
+        }
+        return;
+      }
+      if (source === 'clickhouse') {
+        const p = chConnFor(req);
+        const r = await chTestConnection(chNormalizeDatabase(req.query.database ? String(req.query.database) : p.database), p);
+        res.json({ data: { source, ...r }, meta: plainMeta(req, Math.round(performance.now() - t0)) });
+        return;
+      }
+      if (source === 'mock') {
+        res.json({
+          data: { source, ok: true, message: 'Демонстрационные данные (mock), БД не требуется' },
+          meta: plainMeta(req, Math.round(performance.now() - t0)),
+        });
+        return;
+      }
+      throw new AdapterQueryError(source, `Неизвестный источник: ${source}`);
+    } catch (e) {
+      next(e);
+    }
+  });
 
   router.get('/performance', timed(async (_req, ctx) => ctx.adapter.getPerformance()));
   router.get('/data-quality', timed(async (req, ctx) => ctx.adapter.getDataQuality(parseFilters(req.query))));

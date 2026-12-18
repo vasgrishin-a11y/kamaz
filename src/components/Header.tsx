@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import type { CalculationRun, PlanningScenario } from '../../shared/types.js';
 import { useApp } from '../state/store.jsx';
 import { setSource } from '../api/client.js';
+import { ConnectionDialog } from './ConnectionDialog.jsx';
 import { fmtDateTime, nf } from '../utils/format.js';
 
 export interface ConnectionInfo {
@@ -145,44 +146,7 @@ export function Header({ scenarios, runs, connection, portfolio, calculationStat
         </button>
       </div>
 
-      {settingsOpen && (
-        <div className="overlay" onClick={() => setSettingsOpen(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <button className="btn icon close" onClick={() => setSettingsOpen(false)} aria-label="Закрыть">
-              ✕
-            </button>
-            <h2>Настройки подключения</h2>
-            <p className="modal-sub">
-              Подключение к In.Plan выполняется только на сервере. Браузер не получает учётных данных БД.
-              Переключение источника не переписывает UI-компоненты: меняется только адаптер.
-            </p>
-            <dl className="kv">
-              <dt>Текущий источник</dt>
-              <dd>{connection?.source ?? source}</dd>
-              <dt>Демонстрационные данные</dt>
-              <dd>{connection?.demo ? 'да' : 'нет'}</dd>
-              <dt>Доступность</dt>
-              <dd>{connection?.available ? 'доступен' : 'недоступен'}</dd>
-              <dt>Сообщение</dt>
-              <dd>{connection?.message ?? '—'}</dd>
-              <dt>Предупреждение</dt>
-              <dd>{connection?.warning ?? '—'}</dd>
-              <dt>DATA_SOURCE</dt>
-              <dd>{connection?.config?.dataSource ?? '—'}</dd>
-              <dt>PGSCHEMA</dt>
-              <dd>{connection?.config?.pgSchema ?? '—'}</dd>
-              <dt>CH_DATABASE</dt>
-              <dd>{connection?.config?.chDatabase ?? '—'}</dd>
-            </dl>
-            <div className="divider" />
-            <p className="small muted">
-              Для подключения реальной версии 5066 задайте переменные окружения (см. <code>.env.example</code>) и
-              перезапустите сервер: <code>PGHOST, PGUSER, PGPASSWORD, PGSCHEMA=public_5066, CH_URL, CH_USER, CH_PASSWORD</code>.
-              Используются только запросы <code>SELECT</code>.
-            </p>
-          </div>
-        </div>
-      )}
+      {settingsOpen && <ConnectionDialog onClose={() => setSettingsOpen(false)} onSourceChange={onChangeSource} />}
     </header>
   );
 }

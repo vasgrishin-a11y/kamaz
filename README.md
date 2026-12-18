@@ -27,7 +27,7 @@ npm run dev          # frontend на 5173 (прокси /api → 3001) + backend
 
 ```bash
 npm run typecheck    # TypeScript: frontend + backend
-npm test             # vitest: 41 тест (модель, календарь, API, дымовой, монтирование)
+npm test             # vitest: 54 теста (модель, календарь, API, БД-диагностика, дымовой, монтирование)
 npm run build        # production-сборка в dist/
 ```
 
@@ -93,24 +93,51 @@ npm run build        # production-сборка в dist/
 изменения UI-компонентов. При недоступности запрошенного источника происходит явный fallback на mock
 с предупреждением в ответе (`meta.warning`).
 
+## Подключение к PostgreSQL и ClickHouse
+
+Подключение к реальным базам In.Plan выполняется через **окно настроек в шапке** (⚙):
+параметры предзаполняются (`172.29.0.10`, `pgs_app_data_db`/`public_5066`, `vasily_admin`,
+ClickHouse `http://172.29.0.10:8123` / `Data_public_5066`), пароль вводится в интерфейсе и
+сохраняется только в оперативной памяти сервера. Кнопки: «Проверить подключение», «Подключиться»,
+«Отключиться», «Диагностика». После подключения автоматически загружается перечень версий
+планирования (по умолчанию 5066).
+
+```bash
+npm run db:probe                    # интерактивная диагностика (пароль вводится скрыто)
+                                    # отчёт → db-probe-result.json (без паролей)
+docker compose up -d                # локальная песочница PostgreSQL + ClickHouse
+npm run db:seed                     # загрузить демо-модель в песочницу (только тестовая БД!)
+```
+
+Источник в шапке: **Демонстрационные данные (mock) / PostgreSQL / ClickHouse / Автоматически** —
+единый механизм для всех пяти вкладок. При недоступности запрошенного источника — явный fallback
+на mock с предупреждением (`meta.warning`).
+
+Режим только чтения: PostgreSQL — read-only транзакции + синтаксический фильтр запросов,
+ClickHouse — `readonly=1` + фильтр на backend. Запрещены `INSERT/UPDATE/DELETE/TRUNCATE/ALTER/
+DROP/CREATE`. API диагностики: `/api/v1/connections/defaults`, `/connections/connect`,
+`/connections/disconnect`, `/connections/status`, `/connections/versions`, `/connections/diagnostics`,
+`/connections/postgres`, `/connections/clickhouse`. Подробности — в
+[docs/db-connection.md](docs/db-connection.md).
+
 ## Подключение реальной версии 5066
 
-1. Заполните `.env` по образцу `.env.example` (только для чтения!):
-   ```
-   DATA_SOURCE=postgres
-   PGHOST=...  PGPORT=5432  PGUSER=readonly_user  PGPASSWORD=...
-   PGDATABASE=pgs_app_data_db   PGSCHEMA=public_5066
-   PGMETADATABASE=pgs_app_metadata_db
-   CH_URL=http://...  CH_USER=default  CH_PASSWORD=...  CH_DATABASE=Data_public_5066
-   ```
-2. Перезапустите сервер: `npm run serve`.
-3. Проверьте: `GET /api/v1/health` и `GET /api/v1/connections/status`.
+1. Запустите дашборд: `npm run serve` (или `npm run dev`).
+2. Откройте шапку → ⚙ «Настройки подключения». Хост, базы, схема, пользователь уже подставлены;
+   введите пароли PostgreSQL и ClickHouse.
+3. Нажмите «Проверить подключение» — увидите версию серверов и доступность схемы `public_5066`
+   и базы `Data_public_5066`.
+4. Нажмите «Подключиться» — источник переключится на доступную БД, загрузится перечень версий
+   (по умолчанию 5066). При недоступности остаются демонстрационные данные с предупреждением.
+5. При необходимости нажмите «Диагностика» и «Скачать отчёт (JSON)» — пришлите отчёт для уточнения
+   маппинга таблиц. Либо выполните `npm run db:probe` и пришлите `db-probe-result.json`.
 
-Используются только `SELECT`. Имя схемы проходит строгую валидацию `^public_\d{1,6}$`.
+Пароли не сохраняются в Git, браузере и логах; сессия живёт до отключения или 30 минут.
 Перед подключением уточните фактическую схему по [docs/db-extraction-request.md](docs/db-extraction-request.md).
 
-> Реальное подключение не тестировалось: из песочницы нет доступа к БД In.Plan. Адаптеры реализованы,
-> но маппинг таблиц уточняется по выгрузке схемы. См. [docs/limitations.md](docs/limitations.md).
+> Реальное подключение не тестировалось: из песочницы нет доступа к БД In.Plan. Окно настроек,
+> сессии, read-only и диагностика реализованы и покрыты тестами; маппинг таблиц уточняется по
+> выгрузке схемы. См. [docs/limitations.md](docs/limitations.md).
 
 ## Документация
 

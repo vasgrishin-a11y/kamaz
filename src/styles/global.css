@@ -337,3 +337,19 @@ table.tbl { width: 100%; border-collapse: collapse; font: 500 12.5px/16px var(--
 
 /* ── Общие утилиты ─────────────────────────────────────────────────────── */
 .sw { display: inline-block; }
+
+/* ── Окно настроек подключения к БД ─────────────────────────────────────── */
+.modal.wide { width: min(980px, 94vw); }
+.field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 22px; }
+.field-grid h3 { margin: 0 0 8px; font: 700 13.5px/18px var(--font); color: var(--accent); }
+.field { display: grid; grid-template-columns: 1fr; gap: 3px; margin-bottom: 8px; }
+.field label { font: 700 11.5px/15px var(--font); color: var(--text-2); }
+.field input, .field select {
+  height: 30px; padding: 0 9px; border: 1px solid var(--line); border-radius: var(--r-s);
+  background: var(--surface-2); color: var(--text); font: 500 12.5px/30px var(--font);
+}
+.field input:focus, .field select:focus { outline: 2px solid var(--accent-2); border-color: var(--accent); }
+.field .hint { font: 500 11px/14px var(--font); color: var(--text-3); }
+.conn-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.conn-result { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--surface-2); }
+@media (max-width: 760px) { .field-grid { grid-template-columns: 1fr; } }

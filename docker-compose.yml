@@ -1,0 +1,50 @@
+# Локальная песочница для проверки адаптеров БД.
+#
+# Это НЕ рабочая БД In.Plan: здесь поднимаются пустые PostgreSQL и ClickHouse,
+# куда можно загрузить демонстрационную модель (scripts/seed-demo.ts).
+# Адаптеры дашборда остаются read-only — они выполняют только SELECT.
+#
+# Запуск:  docker compose up -d
+# Стоп:    docker compose down -v
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: kamaz-pg
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: demo_password
+      POSTGRES_DB: pgs_app_data_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Инициализация выполняется только при первом создании каталога данных.
+      - ./scripts/pg-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d pgs_app_data_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8
+    container_name: kamaz-ch
+    environment:
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: demo_password
+      CLICKHOUSE_DB: Data_public_5066
+    ports:
+      - "8123:8123" # HTTP
+      - "9000:9000" # native
+    volumes:
+      - chdata:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8123/ping | grep -q Ok"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pgdata:
+  chdata:
